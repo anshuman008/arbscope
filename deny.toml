@@ -1,0 +1,62 @@
+# cargo-deny configuration. Run with `cargo deny check`.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    # Mozilla's root certificate list (webpki-roots): a permissive data licence.
+    "CDLA-Permissive-2.0",
+]
+exceptions = [
+    # The Predict.fun stream needs permessage-deflate, which yawc provides. MPL-2.0 is
+    # file-level copyleft: it covers changes to yawc's own files, and none are made here.
+    { allow = ["MPL-2.0"], crate = "yawc" },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# Crates of this workspace depend on each other by path.
+allow-wildcard-paths = true
+# arbscope is read-only by construction: nothing that signs transactions, holds wallet keys
+# or talks to a chain as a client may enter the dependency tree.
+deny = [
+    { crate = "alloy", reason = "read-only tool: no chain clients or signers" },
+    { crate = "alloy-signer", reason = "read-only tool: no signing" },
+    { crate = "alloy-signer-local", reason = "read-only tool: no signing" },
+    { crate = "ethers", reason = "read-only tool: no chain clients or signers" },
+    { crate = "ethers-core", reason = "read-only tool: no chain clients or signers" },
+    { crate = "ethers-signers", reason = "read-only tool: no signing" },
+    { crate = "web3", reason = "read-only tool: no chain clients or signers" },
+    { crate = "k256", reason = "read-only tool: no signing" },
+    { crate = "secp256k1", reason = "read-only tool: no signing" },
+    { crate = "ed25519-dalek", reason = "read-only tool: no signing" },
+    { crate = "solana-sdk", reason = "read-only tool: no chain clients or signers" },
+    { crate = "solana-client", reason = "read-only tool: no chain clients or signers" },
+    { crate = "solana-keypair", reason = "read-only tool: no signing" },
+    { crate = "solana-signer", reason = "read-only tool: no signing" },
+    { crate = "anchor-client", reason = "read-only tool: no chain clients or signers" },
+    { crate = "bip39", reason = "read-only tool: no wallet keys" },
+    { crate = "coins-bip32", reason = "read-only tool: no wallet keys" },
+    { crate = "coins-bip39", reason = "read-only tool: no wallet keys" },
+    { crate = "polymarket-client-sdk", reason = "read-only tool: no trading clients" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

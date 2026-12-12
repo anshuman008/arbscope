@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/venues", "crates/engine", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/anshuman008/arbscope"
+# Installed from this repository or its releases, not from crates.io.
+publish = false
+
+[workspace.dependencies]
+rust_decimal = { version = "1.43", features = ["serde-str"] }
+rust_decimal_macros = "1.40"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+proptest = "1"
+sha2 = "0.10"
+anyhow = "1"
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time", "sync", "signal"] }
+reqwest = { version = "0.13", features = ["json", "query"] }
+jiff = { version = "0.2", features = ["serde"] }
+dotenvy = "0.15.7"
+toml = "1"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+# Predict.fun's WebSocket requires permessage-deflate, which tokio-tungstenite lacks.
+yawc = { version = "0.5", default-features = false, features = ["rustls-aws-lc-rs"] }
+serde_json = "1"
+futures-util = "0.3"
+clap = { version = "4.6", features = ["derive", "env"] }
+comfy-table = "8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+arbscope-core = { path = "crates/core" }
+arbscope-venues = { path = "crates/venues" }
+arbscope-engine = { path = "crates/engine" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
