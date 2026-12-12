@@ -1,0 +1,22 @@
+[package]
+name = "arbscope-core"
+description = "Pure pricing core for arbscope: settlement compatibility, fee accounting and constrained sizing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rust_decimal.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+rust_decimal_macros.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true
