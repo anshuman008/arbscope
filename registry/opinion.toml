@@ -1,0 +1,529 @@
+# Opinion × Polymarket pairs.
+#
+# Opinion does not say which Polymarket market one of its markets mirrors, so these pairs are
+# listed here rather than discovered. Each entry was produced with
+#
+#     arbscope verify opinion:<market> <polymarket id> --event <event> --propose --reviewer <who>
+#
+# and kept only where (1) the Opinion event's rules text and the Polymarket market's are
+# identical after canonicalisation, and (2) the Opinion outcome's name appears in the
+# Polymarket question. Entries marked "automated check" passed those two checks and were not
+# individually read by a person. The two venues settle through separate oracles, so every
+# pair is `equivalent_rules`: identical text is not a guarantee of identical settlement.
+#
+# Left out on purpose: Opinion's "Fed rate cuts in 2026" outcomes ("8+ (200+ bps)") are not
+# named like Polymarket's ("Will 8 Fed rate cuts happen"); those need a person to read them.
+#
+# An entry stops being used the moment either venue's rules no longer hash to what is
+# recorded here, or either market's title is no longer the one recorded. An event's outcome
+# markets share one rules text, so the titles are what say which outcome was compared. Add or refresh entries by pull request.
+
+[[pair]]
+venue = "opinion"
+market = "6804"
+event = "380"
+polymarket = "0x0f49db97f71c68b1e42a6d16e3de93d85dbf7d4148e3f018eb79e88554be9f75"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Gavin Newsom win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Gavin Newsom"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-gavin-newsom-win-the-2028-democratic-presidential-nomination-568", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-gavin-newsom"]
+note = "Will Gavin Newsom win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Gavin Newsom; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6805"
+event = "380"
+polymarket = "0xe6bcc2f1dd025ce5e1833190f7c60a71171c94f805df55b9ab0ded695ec93565"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Alexandria Ocasio-Cortez win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Alexandria Ocasio-Cortez"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-alexandria-ocasio-cortez-win-the-2028-democratic-presidential-nomination-653", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-alexandria-ocasio-cortez"]
+note = "Will Alexandria Ocasio-Cortez win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Alexandria Ocasio-Cortez; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6806"
+event = "380"
+polymarket = "0x909659c9436228e2be56d5582ba6188166f2f8bf3c596335512c8f2e380d01ec"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Kamala Harris win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Kamala Harris"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-kamala-harris-win-the-2028-democratic-presidential-nomination-641", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-kamala-harris"]
+note = "Will Kamala Harris win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Kamala Harris; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6807"
+event = "380"
+polymarket = "0xd65891729ce093cc12236856837eba1a0872fc7998fd4294c21346f7db68079c"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Josh Shapiro win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Josh Shapiro"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-josh-shapiro-win-the-2028-democratic-presidential-nomination-977", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-josh-shapiro"]
+note = "Will Josh Shapiro win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Josh Shapiro; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6808"
+event = "380"
+polymarket = "0x74dba1ce1ae9dd535414e85f2d9ab5ea32c0fb1acc9b7130b67e6d91217e24e1"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Jon Ossoff win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Jon Ossoff"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-jon-ossoff-win-the-2028-democratic-presidential-nomination-885", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-jon-ossoff"]
+note = "Will Jon Ossoff win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Jon Ossoff; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6809"
+event = "380"
+polymarket = "0x4c325469d9b516ef4e6b8f73a81a12607dec075e3c2fd454f91765aaeafc4760"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Pete Buttigieg win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Pete Buttigieg"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-pete-buttigieg-win-the-2028-democratic-presidential-nomination-687", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-pete-buttigieg"]
+note = "Will Pete Buttigieg win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Pete Buttigieg; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6810"
+event = "380"
+polymarket = "0x1d519b87999e3d4e90e1e8f57b5eee73a0ba488ff3fdb70867f294733aba84a9"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Andy Beshear win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Andy Beshear"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-andy-beshear-win-the-2028-democratic-presidential-nomination-832", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-andy-beshear"]
+note = "Will Andy Beshear win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Andy Beshear; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6811"
+event = "380"
+polymarket = "0xe883f2fda25a605a184bb5fe583afce6cc21ea0b348b6a3728ec3067553c548d"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will J.B. Pritzker win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: J.B. Pritzker"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-jb-pritzker-win-the-2028-democratic-presidential-nomination-288", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-jb-pritzker"]
+note = "Will J.B. Pritzker win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: J.B. Pritzker; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6812"
+event = "380"
+polymarket = "0xe39adea057926dc197fe30a441f57a340b2a232d5a687010f78bba9b6e02620f"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Gretchen Whitmer win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Gretchen Whitmer"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-gretchen-whitmer-win-the-2028-democratic-presidential-nomination-676", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-gretchen-whitmer"]
+note = "Will Gretchen Whitmer win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Gretchen Whitmer; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6813"
+event = "380"
+polymarket = "0xfee07be730188c94cd3644ed6f107fa3ea2dfab9989ce8d39aeeae064766abe3"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Jon Stewart win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Jon Stewart"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-jon-stewart-win-the-2028-democratic-presidential-nomination-518", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-jon-stewart"]
+note = "Will Jon Stewart win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Jon Stewart; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6814"
+event = "380"
+polymarket = "0x36db77c539bcc8c7bf0686c1b99f30c5a5eed1f53d3b3a27a071550c81f83701"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Mark Kelly win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Mark Kelly"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-mark-kelly-win-the-2028-democratic-presidential-nomination-479", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-mark-kelly"]
+note = "Will Mark Kelly win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Mark Kelly; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6815"
+event = "380"
+polymarket = "0x61d9486c0f7e14ed98f3b177b6adcb3cd45646c92e8bbfbf209789b86472d4b6"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Wes Moore win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Wes Moore"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-wes-moore-win-the-2028-democratic-presidential-nomination-714", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-wes-moore"]
+note = "Will Wes Moore win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Wes Moore; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6816"
+event = "380"
+polymarket = "0x3dc47a72ac6bb265e9cefebd2a2eeed00966394cb2d07245b5c94138b60e82a3"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Rahm Emanuel win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Rahm Emanuel"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-rahm-emanuel-win-the-2028-democratic-presidential-nomination-299", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-rahm-emanuel"]
+note = "Will Rahm Emanuel win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Rahm Emanuel; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6817"
+event = "380"
+polymarket = "0x98933c78b5e277b62d91a6c174b412218de000b54c4c67ec8673bf561cec6e81"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Ruben Gallego win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Ruben Gallego"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-ruben-gallego-win-the-2028-democratic-presidential-nomination", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-ruben-gallego"]
+note = "Will Ruben Gallego win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Ruben Gallego; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6818"
+event = "381"
+polymarket = "0x18b1c135d0a40c5894da9412e77311827d9caf16cf4cd6591b247a34730af919"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will J.D. Vance win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: J.D. Vance"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-jd-vance-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-jd-vance"]
+note = "Will J.D. Vance win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: J.D. Vance; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6819"
+event = "381"
+polymarket = "0x21ad31a46bfaa51650766eff6dc69c866959e32d965ffb116020e37694b6317d"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Marco Rubio win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Marco Rubio"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-marco-rubio-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-marco-rubio"]
+note = "Will Marco Rubio win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Marco Rubio; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6820"
+event = "381"
+polymarket = "0x895e01dbf3e6a33cd9a44ca0f8cdb5df1bd2b0b6ebed5300d28f8da7145145e4"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Donald Trump win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Donald Trump"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-donald-trump-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-donald-trump"]
+note = "Will Donald Trump win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Donald Trump; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6821"
+event = "381"
+polymarket = "0x64d31a2af85518c6718a5757a35b840f08eca20c1e22c0eb1e96ec01cc55b8b6"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Ron DeSantis win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Ron DeSantis"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-ron-desantis-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-ron-desantis"]
+note = "Will Ron DeSantis win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Ron DeSantis; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6822"
+event = "381"
+polymarket = "0x4a9d58d4da874e26708f5bdb014eb07a06aeebb927068d169d43831595386557"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Donald Trump Jr. win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Donald Trump Jr."
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-donald-trump-jr-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-donald-trump-jr"]
+note = "Will Donald Trump Jr. win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Donald Trump Jr.; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6823"
+event = "381"
+polymarket = "0x0ac23db1e56971022bc7e822b907a2466c618b34104ea72bc9fa95e41c86a9c6"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Ted Cruz win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Ted Cruz"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-ted-cruz-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-ted-cruz"]
+note = "Will Ted Cruz win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Ted Cruz; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6824"
+event = "381"
+polymarket = "0xd0c4c60c8e68ee15974df3aa7d217225e98020fab9fcdb32d10f8e3d285e1619"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Glenn Youngkin win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Glenn Youngkin"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-glenn-youngkin-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-glenn-youngkin"]
+note = "Will Glenn Youngkin win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Glenn Youngkin; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6825"
+event = "381"
+polymarket = "0x4273517fc8141d57ad1528ede46efdceebdb6a4da746d5de5bad216564209a1e"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Tucker Carlson win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Tucker Carlson"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-tucker-carlson-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-tucker-carlson"]
+note = "Will Tucker Carlson win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Tucker Carlson; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6826"
+event = "381"
+polymarket = "0x17902b9490c6a73152772316b4705935c5c6801ba269f2afc81686532e34fb9a"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Marjorie Taylor Greene win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Marjorie Taylor Greene"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-marjorie-taylor-greene-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-marjorie-taylor-greene"]
+note = "Will Marjorie Taylor Greene win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Marjorie Taylor Greene; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6827"
+event = "381"
+polymarket = "0x24258776d0a926b4550b0f213267b95ba0a7741fc972d0b3c2b5f6bf8ced2c50"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Thomas Massie win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Thomas Massie"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-thomas-massie-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-thomas-massie"]
+note = "Will Thomas Massie win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Thomas Massie; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6828"
+event = "381"
+polymarket = "0xd7a0d72b19ca48b06b0029684677f581e32f133c367d7a19c2f1e4ad07066af7"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Nikki Haley win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Nikki Haley"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-nikki-haley-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-nikki-haley"]
+note = "Will Nikki Haley win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Nikki Haley; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6829"
+event = "381"
+polymarket = "0xd997dc2a212a7d6673375a3b016db1fb214247142f8cde0cbf07f8e6d789877c"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Vivek Ramaswamy win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Vivek Ramaswamy"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-vivek-ramaswamy-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-vivek-ramaswamy"]
+note = "Will Vivek Ramaswamy win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Vivek Ramaswamy; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6830"
+event = "381"
+polymarket = "0x4d4bceee5f59f75230c6438f69fc913a6da7afa4098ce0734655045c02a730fc"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Josh Hawley win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Josh Hawley"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-josh-hawley-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-josh-hawley"]
+note = "Will Josh Hawley win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Josh Hawley; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6831"
+event = "381"
+polymarket = "0xd10bc768ede58b53ed400594240b0a0603134a32dab89ec823a18759cbc180ca"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Rand Paul win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Rand Paul"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-rand-paul-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-rand-paul"]
+note = "Will Rand Paul win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Rand Paul; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6832"
+event = "381"
+polymarket = "0x9cd77217b2ab264fe4f6d302f662c0a91f349fe5798f1f98d70bb2311712791b"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+rules_hash_venue = "68c2a9289ede29926f493ad90530398f0db2d9a2323166a6cd81510266475c22"
+title_polymarket = "Will Tulsi Gabbard win the 2028 Republican presidential nomination?"
+title_venue = "Republican Presidential Nominee 2028: Tulsi Gabbard"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-tulsi-gabbard-win-the-2028-republican-presidential-nomination", "https://app.opinion.trade/market/republican-presidential-nominee-2028-tulsi-gabbard"]
+note = "Will Tulsi Gabbard win the 2028 Republican presidential nomination? / Republican Presidential Nominee 2028: Tulsi Gabbard; rules text identical after canonicalisation"
+
+[[pair]]
+venue = "opinion"
+market = "6834"
+event = "380"
+polymarket = "0xc8f1cf5d4f26e0fd9c8fe89f2a7b3263b902cf14fde7bfccef525753bb492e47"
+mapping = "same"
+coupling = "equivalent_rules"
+rules_hash_polymarket = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+rules_hash_venue = "2bee3675264757d5ddde132229c4e5a7cf96682302c5302a31c3312ab264ae1b"
+title_polymarket = "Will Stephen A. Smith win the 2028 Democratic presidential nomination?"
+title_venue = "Democratic Presidential Nominee 2028: Stephen A. Smith"
+canonicalization = 2
+reviewer = "automated check"
+reviewed = "2026-12-15"
+evidence = ["https://polymarket.com/market/will-stephen-a-smith-win-the-2028-democratic-presidential-nomination-914", "https://app.opinion.trade/market/democratic-presidential-nominee-2028-stephen-a-smith"]
+note = "Will Stephen A. Smith win the 2028 Democratic presidential nomination? / Democratic Presidential Nominee 2028: Stephen A. Smith; rules text identical after canonicalisation"
