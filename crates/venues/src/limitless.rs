@@ -62,8 +62,9 @@ impl Limitless {
         Ok(Self {
             http: http::client(HeaderMap::new())?,
             base: base.trim_end_matches('/').to_string(),
-            // No limit is published. This stays well inside what the venue's own site uses.
-            budget: Budget::per_minute(240, 8),
+            // No limit is published. This stays inside what the venue's own site uses, and
+            // gets through a few hundred mirrored markets' books in under a minute.
+            budget: Budget::per_minute(360, 8),
         })
     }
 

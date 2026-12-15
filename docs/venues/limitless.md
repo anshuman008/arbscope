@@ -21,7 +21,8 @@ at `1 − p` for `q`).
 ## Limits
 
 None are published; the API answers `429` with `Retry-After` when it wants a client to slow
-down. arbscope keeps to 4 requests a second and honours `Retry-After`.
+down. arbscope keeps to 6 requests a second and honours `Retry-After`. Each book is its own
+request, so a few hundred mirrored markets take about a minute to go round.
 
 ## How pairs are found
 
