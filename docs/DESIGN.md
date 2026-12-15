@@ -457,7 +457,35 @@ Nothing else was carried over.
 
 M0 to M4 are built. What differs from the plan above, and what is still open:
 
-- **M3 exit.** The 24-hour soak is the last open item; its result is to be recorded here.
+- **M3 exit.** The soak was run as three shorter runs on one small server (2 cores, 1.8 GB),
+  not as one 24-hour run. No run had a gap of more than 150 seconds between health records.
+  - *Polymarket × Predict.fun and Opinion, first build, 7.6 hours.* 7,204 to 7,254 pairs; a
+    full sweep took 39 s (median), 41 s (90th percentile), 70 s at worst. 291 Predict.fun
+    gaps, 275 confirmed, median life 11 minutes, median edge 0.15% (90th percentile 0.59%);
+    3 Opinion gaps, all confirmed. This run found three defects, so its gap counts and
+    lives are not clean measurements: most rediscoveries failed with HTTP 429 (two request
+    budgets against one venue limit), three stream drops closed 125 gaps that had not gone
+    away, and resident memory grew from 169 MB to 499 MB.
+  - *The same venues after the fixes, 1.8 hours.* One request budget: no HTTP 429, all seven
+    rediscoveries succeeded. Reconnect grace: Predict.fun asked for a reconnect twice and no
+    gap closed because of it; all 56 closes were "no longer profitable". Sweep 41 s (median),
+    45 s (90th percentile), 71 s at worst. Memory now moves between about 226 MB at rest and
+    375 MB while a rediscovery holds both venues' listings, and the resting level at the end
+    was where it had been an hour earlier.
+  - *Polymarket × Limitless and World, 8.75 hours.* 29 to 33 pairs, sweep 6.5 s, no
+    warnings, memory flat at 76 MB. World: 11,075 gaps, 4,421 confirmed (40%), median life
+    3.0 s (90th percentile 8.5 s), median edge 2.0%. These are a maker's indicative quotes,
+    not resting orders, and the largest figures (one of $425 profit) are quotes that were
+    never tested. Limitless: 95 gaps, median life 3.2 s, one confirmed: a gap there is
+    usually gone before the second look finishes.
+
+  What the runs leave open: nothing ran for 24 hours, and all five venues were not run
+  together for longer than a single scan. A gap whose profit sits at the minimum opens and
+  closes repeatedly as the last cent moves, which inflates gap counts. A rediscovery of
+  16,000 Predict.fun listings takes about 8 of every 16 minutes under the single budget.
+- **Allocator.** The binary uses mimalloc. With the system allocator on Linux, each
+  rediscovery left about 50 MB more resident memory behind (four in a row, no levelling
+  off); no code path was found holding the old pairs.
 - **Configuration.** There is no `arbscope.toml`. Flags and environment variables cover
   everything the commands need; a file would be a second way to say the same things.
 - **Health.** The health view shows stream state and drops, books re-read, sweep time, books
