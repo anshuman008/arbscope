@@ -22,7 +22,8 @@ a one-shot scan and as a live watch (polling, plus streams for Predict.fun). See
   ladders, both venues' order minimums and your capital cap.
 - **Markets are paired on evidence.** A pair is made only when one venue names the other's
   market as its mirror, the outcome labels correspond, and the rules texts are identical.
-  Titles are never compared. Outcomes are mapped by label, never by position.
+  Titles never find a pair; they are only checked to say the same thing once a venue has
+  named its mirror. Outcomes are mapped by label, never by position.
 - **Unknown is not zero.** A market whose fee, minimum order or structure the venue does not
   state is left out and counted, not priced with a guess.
 - **Every result is looked at twice.** A gap seen on the first pass is reported only if it is

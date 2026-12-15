@@ -29,8 +29,14 @@ Limitless says which markets copy another venue's: `metadata.externalProvider` i
 `polymarket` and `metadata.externalSlug` is the Polymarket market's slug. That only nominates
 a candidate. The pair is made if one of these holds:
 
-- **Identical question.** The titles are the same words and the canonical rules texts are
-  identical, as for Predict.fun.
+- **Identical question.** The canonical rules texts are identical and the two markets ask
+  the same thing: either the titles are the same words, as for Predict.fun, or the market
+  is an outcome listed under its event's heading and Polymarket's question contains
+  Limitless's name for that outcome, as whole words in order ("New York Knicks" under
+  "NBA: 2027 Champion" against "Will the New York Knicks win the 2027 NBA Finals?"). An
+  event's outcomes often share one rules text, so the name is what says which outcome it
+  is; a name Polymarket words differently ("Republican" against "the Republicans") is left
+  out.
 - **Same price window.** Both markets state, in structured data, the same Chainlink
   60-second TWAP stream read at the same two moments, and both rules say the later reading
   wins on greater-or-equal (flag `WIN`). Each venue's rule has to follow its known sentence
@@ -40,10 +46,12 @@ a candidate. The pair is made if one of these holds:
   `resolutionSource`, `eventStartTime` and `endDate`. The rules texts differ in wording and
   are each hashed.
 
-Everything else is left out and counted. Most are outcome markets of a group ("Bologna" under
-"Bologna vs Palermo") whose title is not the Polymarket question and whose rules speak of
-"the listed club", so that only the title says which outcome it is; and daily or hourly
-"up or down" markets that read a different price source than Polymarket's. A pair that a
+Limitless prints a source URL as a link where Polymarket prints it as text. The
+canonical text writes a link whose label is its own target once, so the two compare equal.
+
+Everything else is left out and counted: outcomes whose name Polymarket's question does not
+contain, markets whose rules Limitless has reworded or extended, and daily or hourly "up or
+down" markets that read a different price source than Polymarket's. A pair that a
 person has compared can be added to the registry (`venue = "limitless"`, `market` is the
 slug); see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
