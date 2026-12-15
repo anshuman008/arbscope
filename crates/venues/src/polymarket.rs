@@ -313,6 +313,7 @@ impl Market {
                 volume_24h: self.volume_24h,
                 book_keys: vec![token_first.clone(), token_second.clone()],
                 window: self.window(),
+                outcome_name: None,
             }
             .made_safe(),
         )

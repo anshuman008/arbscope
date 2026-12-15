@@ -204,6 +204,7 @@ impl Market {
                 volume_24h: self.volume24h,
                 book_keys: vec![yes_token, no_token],
                 window: None,
+                outcome_name: None,
             }
             .made_safe(),
         )

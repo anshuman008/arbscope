@@ -205,13 +205,36 @@ pub fn same_title(a: &str, b: &str) -> bool {
     !a.is_empty() && a == b
 }
 
-/// Pairs `b`, which names `a` as the market it mirrors, with `a`: the questions must be
-/// worded the same, the names of the outcomes must line up and the canonical rules texts
-/// must be identical.
+/// Whether `name`, what one venue calls a market within its event, appears in the other
+/// venue's question as the same words in the same order. A name with no letter or digit
+/// names nothing.
+pub fn names_outcome(title: &str, name: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (title, name) = (words(title), words(name));
+    !name.is_empty() && title.windows(name.len()).any(|run| run == name.as_slice())
+}
+
+/// Pairs `b`, which names `a` as the market it mirrors, with `a`: the two must ask the same
+/// question, the names of the outcomes must line up and the canonical rules texts must be
+/// identical.
+///
+/// The same question means the same title, or, where `b`'s venue lists the market under its
+/// event's heading rather than as a question, that `a`'s question contains `b`'s name for
+/// it. Rules shared by a whole event do not say which outcome a market is; the mirror `b`
+/// names and this check are what do.
 pub fn pair(a: &Listing, b: &Listing, policy: Policy) -> Result<Pair, Rejection> {
     tradable(a, b)?;
     let mapping = mapping(a, b).ok_or(Rejection::LabelsDiffer)?;
-    if !same_title(&a.title, &b.title) {
+    let named = b
+        .outcome_name
+        .as_deref()
+        .is_some_and(|name| names_outcome(&a.title, name));
+    if !same_title(&a.title, &b.title) && !named {
         return Err(Rejection::TitlesDiffer);
     }
     let hash = |listing: &Listing| {
@@ -429,6 +452,7 @@ pub(crate) mod tests {
             volume_24h: None,
             book_keys: vec![],
             window: None,
+            outcome_name: None,
         }
     }
 
@@ -515,6 +539,61 @@ pub(crate) mod tests {
         b.aliases = [vec!["Up".into()], vec!["Down".into()]];
         b.window = window;
         (a, b)
+    }
+
+    #[test]
+    fn an_outcome_listed_under_its_event_pairs_when_the_question_names_it() {
+        let shared = "Resolves to the team that wins the 2027 title.";
+        let mut a = listing(VenueId::Polymarket, ["Yes", "No"], shared);
+        let mut b = listing(VenueId::Limitless, ["Yes", "No"], shared);
+        a.title = "Will the New York Knicks win the 2027 NBA Finals?".into();
+        b.title = "NBA: 2027 Champion: New York Knicks".into();
+        // Without the venue's own name for the outcome, the titles simply differ.
+        assert_eq!(
+            pair(&a, &b, Policy::default()).unwrap_err(),
+            Rejection::TitlesDiffer
+        );
+        b.outcome_name = Some("New York Knicks".into());
+        assert!(pair(&a, &b, Policy::default()).is_ok());
+        // The rules are the same for every team: a question about another team must not pair.
+        a.title = "Will the Brooklyn Nets win the 2027 NBA Finals?".into();
+        assert_eq!(
+            pair(&a, &b, Policy::default()).unwrap_err(),
+            Rejection::TitlesDiffer
+        );
+        // The name still does not stand in for the rules.
+        a.title = "Will the New York Knicks win the 2027 NBA Finals?".into();
+        let other = listing(VenueId::Polymarket, ["Yes", "No"], "Other rules.");
+        a.settlement = other.settlement;
+        assert_eq!(
+            pair(&a, &b, Policy::default()).unwrap_err(),
+            Rejection::RulesDiffer
+        );
+    }
+
+    #[test]
+    fn a_name_matches_whole_words_in_order() {
+        assert!(names_outcome(
+            "Variational FDV above $5B one day after launch?",
+            "$5B"
+        ));
+        assert!(!names_outcome(
+            "Variational FDV above $500M one day after launch?",
+            "$5B"
+        ));
+        assert!(names_outcome(
+            "Will Ethereum reach $1,900 December 14-20?",
+            "↑ 1,900"
+        ));
+        assert!(!names_outcome(
+            "Will the Republicans win in 2028?",
+            "Republican"
+        ));
+        assert!(!names_outcome(
+            "Will Knicks of New York win?",
+            "New York Knicks"
+        ));
+        assert!(!names_outcome("Will it happen?", "↑"));
     }
 
     #[test]

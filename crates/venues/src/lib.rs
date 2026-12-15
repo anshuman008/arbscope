@@ -114,6 +114,10 @@ pub struct Listing {
     /// Set when the venue's own structured data shows the market is a price window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<PriceWindow>,
+    /// What the venue calls this market within its event, where it lists an event's outcomes
+    /// under one heading ("2027 Champion" → "New York Knicks") instead of as questions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome_name: Option<String>,
 }
 
 /// A market asking whether a price feed reads at least as high at `closes` as it did at
@@ -190,6 +194,7 @@ impl Listing {
             terms.collateral = safe_text(&terms.collateral);
         }
         self.title = safe_text(&self.title);
+        self.outcome_name = self.outcome_name.map(|name| safe_text(&name));
         self.url = self.url.map(|url| safe_text(&url));
         self.rules = safe_text(&self.rules);
         if let Some(window) = &mut self.window {

@@ -355,6 +355,7 @@ impl Market {
                 volume_24h: self.stats.as_ref().and_then(|s| s.volume24h_usd),
                 book_keys: vec![self.id.to_string()],
                 window: None,
+                outcome_name: None,
             }
             .made_safe(),
         )

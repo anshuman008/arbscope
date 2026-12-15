@@ -375,6 +375,7 @@ impl Market {
                 volume_24h: None,
                 book_keys: vec![self.slug.clone()],
                 window,
+                outcome_name: self.group.as_ref().map(|_| self.title.clone()),
             }
             .made_safe(),
         )

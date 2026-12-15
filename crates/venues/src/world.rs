@@ -312,6 +312,7 @@ impl Market {
                 volume_24h: self.volume_24h_fp.map(|v| v / UNIT),
                 book_keys: vec![self.ticker.clone()],
                 window,
+                outcome_name: None,
             }
             .made_safe(),
         )
