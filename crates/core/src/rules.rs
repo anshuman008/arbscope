@@ -9,7 +9,7 @@
 use sha2::{Digest, Sha256};
 
 /// Bump when [`canonical`] changes: hashes from different versions are not comparable.
-pub const CANONICALIZATION_VERSION: u32 = 2;
+pub const CANONICALIZATION_VERSION: u32 = 3;
 
 /// The canonical text of a rules document.
 pub fn canonical(rules: &str) -> String {
@@ -69,7 +69,8 @@ fn pending_link(text: &mut String, href: &str) {
     text.push(LINK_MARK);
 }
 
-/// Moves the pending link target behind its label.
+/// Moves the pending link target behind its label. A link whose label is its own target is
+/// written once: one venue prints such a URL as text and another makes it a link.
 fn close_link(text: &mut String) {
     let Some(start) = text.find(LINK_MARK) else {
         return;
@@ -79,7 +80,9 @@ fn close_link(text: &mut String) {
     };
     let href = text[start + 1..start + 1 + len].to_string();
     text.replace_range(start..start + len + 2, "");
-    text.push_str(&format!(" ({href})"));
+    if text[start..].trim() != href {
+        text.push_str(&format!(" ({href})"));
+    }
 }
 
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
@@ -178,6 +181,19 @@ mod tests {
             "Source: Chainlink (https://data.chain.link/eth-usd)."
         );
         assert_ne!(hash(a), hash(b));
+    }
+
+    #[test]
+    fn a_link_labelled_with_its_own_target_is_written_once() {
+        let linked = "See <a href=\"https://www.nfl.com/\">https://www.nfl.com/</a>; or ask.";
+        assert_eq!(canonical(linked), "See https://www.nfl.com/; or ask.");
+        assert_eq!(hash(linked), hash("See https://www.nfl.com/; or ask."));
+        // A label that is not exactly the target keeps the target.
+        let other = "See <a href=\"https://www.nfl.com/\">https://www.nfl.com</a>.";
+        assert_eq!(
+            canonical(other),
+            "See https://www.nfl.com (https://www.nfl.com/)."
+        );
     }
 
     #[test]
