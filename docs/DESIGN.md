@@ -479,12 +479,27 @@ M0 to M4 are built. What differs from the plan above, and what is still open:
     never tested. Limitless: 95 gaps, median life 3.2 s, one confirmed: a gap there is
     usually gone before the second look finishes.
 
-  What the runs leave open: nothing ran for 24 hours, and all five venues were not run
-  together for longer than a single scan. Gap counts overstate how many distinct chances
+  - *All five venues together, final build, 2 hours.* 8,097 to 8,173 pairs, about 16,000
+    books in use. Each venue is polled on its own cycle; a sweep (every venue through all
+    its pairs) took 66 s (median), 72 s at worst. No warnings, no HTTP 429, no stream drop;
+    memory between 266 and 425 MB. World 2,433 gaps (910 confirmed), Predict.fun 33 (29
+    confirmed), Limitless 21 (none confirmed, median life 2.9 s).
+
+  What the runs leave open: nothing ran for 24 hours. Gap counts overstate how many distinct chances
   there were: a maker on Polymarket posts a level and pulls it again within 200 ms, over and
   over, and each appearance is a gap of its own (checked against a capture; the polled book
   agreed with the stream). Confirmed gaps are the better count. A rediscovery of
   16,000 Predict.fun listings takes about 8 of every 16 minutes under the single budget.
+- **Polling per venue.** The first version polled every pair in one queue. With a few
+  hundred Limitless pairs, each a request of its own, one pass took 170 s, longer than a
+  book may be used for, and books expired between passes. Each venue now goes round its
+  own pairs at the pace of its own request budget.
+- **Limitless outcomes.** Most Limitless mirrors are an event's outcomes listed under the
+  event's heading, so their titles never equal Polymarket's questions. They pair when the
+  rules are identical and Polymarket's question contains Limitless's name for the outcome
+  (`Listing::outcome_name`). With that, and a link whose label is its own target written
+  once (canonicalisation 3), Limitless went from 33 pairs to 328; 52 events were checked by
+  eye. See `docs/venues/limitless.md`.
 - **Allocator.** The binary uses mimalloc. With the system allocator on Linux, each
   rediscovery left about 50 MB more resident memory behind (four in a row, no levelling
   off); no code path was found holding the old pairs.
