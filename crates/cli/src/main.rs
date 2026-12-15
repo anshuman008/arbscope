@@ -30,7 +30,8 @@ use rust_decimal::Decimal;
 
 /// `watch` runs for days and replaces a large set of pairs every few minutes. The system
 /// allocator on Linux kept what each replacement freed (measured: about 50 MB more resident
-/// memory per rediscovery of 7,000 pairs, without end); this one gives it back.
+/// memory per rediscovery of 7,000 pairs, four in a row); with this one it returns to the
+/// same resting level.
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
