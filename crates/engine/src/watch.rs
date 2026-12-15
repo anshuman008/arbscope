@@ -238,34 +238,98 @@ fn polled(
     }
 }
 
-/// Polls every pair's books, round after round. The venues' request budgets set the pace.
+/// The venues paired with Polymarket. Each is polled on its own cycle: their request budgets
+/// are separate, so a venue that serves one book per request must not hold up the others.
+const SWEPT: [VenueId; 4] = [
+    VenueId::Predict,
+    VenueId::Opinion,
+    VenueId::Limitless,
+    VenueId::World,
+];
+
+/// Pairs fetched together in one round of a venue that serves one book per request, so that
+/// what is read reaches the engine while it is fresh.
+const SINGLE_ROUND: usize = 8;
+
+/// Polls every pair's books, venue by venue, round after round. The venues' request budgets
+/// set the pace. A sweep is done each time every venue has been all the way through its
+/// pairs since the last one, so its time is the slowest venue's.
 async fn sweeper(
     scanner: Arc<Scanner>,
     pairs: latest::Receiver<Generation>,
     reports: mpsc::Sender<Report>,
 ) {
-    for sweep in 1.. {
+    let (cycles_tx, mut cycles) = mpsc::channel::<(usize, usize)>(SWEPT.len());
+    let venues = futures_util::future::join_all(SWEPT.iter().enumerate().map(|(slot, &venue)| {
+        sweep_venue(
+            scanner.clone(),
+            venue,
+            slot,
+            pairs.clone(),
+            reports.clone(),
+            cycles_tx.clone(),
+        )
+    }));
+    drop(cycles_tx);
+    let count = async {
+        let mut started = Instant::now();
+        // How many pairs each venue polled in its last finished cycle since the last sweep.
+        let mut polled: [Option<usize>; SWEPT.len()] = [None; SWEPT.len()];
+        let mut sweep = 0;
+        while let Some((slot, pairs)) = cycles.recv().await {
+            polled[slot] = Some(pairs);
+            if polled.iter().any(Option::is_none) {
+                continue;
+            }
+            sweep += 1;
+            let done = Report::SweepDone {
+                sweep,
+                pairs: polled.iter().flatten().sum(),
+                took: started.elapsed(),
+            };
+            if reports.send(done).await.is_err() {
+                return;
+            }
+            started = Instant::now();
+            polled = [None; SWEPT.len()];
+        }
+    };
+    tokio::join!(venues, count);
+}
+
+/// One venue's cycle, over and over: its pairs' books, a round at a time.
+async fn sweep_venue(
+    scanner: Arc<Scanner>,
+    venue: VenueId,
+    slot: usize,
+    pairs: latest::Receiver<Generation>,
+    reports: mpsc::Sender<Report>,
+    cycles: mpsc::Sender<(usize, usize)>,
+) {
+    let per_round = if venue == VenueId::Predict {
+        PAIRS_PER_ROUND
+    } else {
+        SINGLE_ROUND
+    };
+    loop {
         let started = Instant::now();
         let mut done = 0;
         let total = loop {
-            // Read afresh each round. When the pairs are replaced mid-sweep the sweep carries
-            // on from the same place in the new list: price windows replace it every few
-            // minutes, and starting over each time would never reach the end.
+            // Read afresh each round. When the pairs are replaced mid-cycle it carries on
+            // from the same place in the new list: price windows replace it every few
+            // minutes, and starting over each time would never reach the end. Price windows
+            // themselves have their own, faster sweeper.
             let (generation, current) = pairs.borrow().clone();
-            if done >= current.len() {
-                break current.len();
-            }
-            let end = (done + PAIRS_PER_ROUND).min(current.len());
-            // Price windows have their own, faster sweeper.
-            let round: Vec<Pair> = current[done..end]
+            let mine: Vec<&Pair> = current
                 .iter()
-                .filter(|pair| !is_window(pair))
-                .cloned()
+                .filter(|pair| pair.b.venue == venue && !is_window(pair))
                 .collect();
-            done = end;
-            if round.is_empty() {
-                continue;
+            if done >= mine.len() {
+                break mine.len();
             }
+            let end = (done + per_round).min(mine.len());
+            let round: Vec<Pair> = mine[done..end].iter().map(|&pair| pair.clone()).collect();
+            done = end;
             let books = scanner.books(&round).await;
             if reports
                 .send(polled(generation, &round, books))
@@ -275,19 +339,14 @@ async fn sweeper(
                 return;
             }
         };
-        // Nothing or little to sweep: wait rather than spin.
+        // Nothing or little to poll: wait rather than spin.
         let pause = if total == 0 {
             Duration::from_secs(5)
         } else {
             MIN_SWEEP.saturating_sub(started.elapsed())
         };
         tokio::time::sleep(pause).await;
-        let done = Report::SweepDone {
-            sweep,
-            pairs: total,
-            took: started.elapsed(),
-        };
-        if reports.send(done).await.is_err() {
+        if cycles.send((slot, total)).await.is_err() {
             return;
         }
     }
