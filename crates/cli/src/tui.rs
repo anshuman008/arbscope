@@ -547,6 +547,14 @@ fn opportunities(frame: &mut Frame, area: Rect, model: &Model, rows: &[Opportuni
             Cell::from(r.flags.clone()),
         ])
     });
+    // Wide enough for the longest set of flags on screen, so none is cut off.
+    let flags_width = rows
+        .iter()
+        .map(|r| r.flags.chars().count())
+        .max()
+        .unwrap_or_default()
+        .max("Flags".len());
+    let flags_width = u16::try_from(flags_width).unwrap_or(u16::MAX);
     let widths = [
         Constraint::Min(18),
         Constraint::Length(28),
@@ -557,7 +565,7 @@ fn opportunities(frame: &mut Frame, area: Rect, model: &Model, rows: &[Opportuni
         Constraint::Length(1),
         Constraint::Length(4),
         Constraint::Length(9),
-        Constraint::Length(6),
+        Constraint::Length(flags_width),
     ];
     let title = format!(
         " Opportunities ({}) · sorted by {} ",
