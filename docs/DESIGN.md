@@ -480,8 +480,10 @@ M0 to M4 are built. What differs from the plan above, and what is still open:
     usually gone before the second look finishes.
 
   What the runs leave open: nothing ran for 24 hours, and all five venues were not run
-  together for longer than a single scan. A gap whose profit sits at the minimum opens and
-  closes repeatedly as the last cent moves, which inflates gap counts. A rediscovery of
+  together for longer than a single scan. Gap counts overstate how many distinct chances
+  there were: a maker on Polymarket posts a level and pulls it again within 200 ms, over and
+  over, and each appearance is a gap of its own (checked against a capture; the polled book
+  agreed with the stream). Confirmed gaps are the better count. A rediscovery of
   16,000 Predict.fun listings takes about 8 of every 16 minutes under the single budget.
 - **Allocator.** The binary uses mimalloc. With the system allocator on Linux, each
   rediscovery left about 50 MB more resident memory behind (four in a row, no levelling
