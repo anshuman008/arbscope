@@ -1,0 +1,84 @@
+# Limitless
+
+Reviewed 2026-12-15 against <https://docs.limitless.exchange> (API reference, Fees, venue
+migration guide) and the Terms of Service on limitless.exchange (updated 2026-09-15).
+
+## What arbscope reads
+
+| Purpose | Endpoint | Key |
+|---|---|---|
+| Open markets | `api.limitless.exchange/markets/active?tradeType=clob\|group` | none |
+| One market | `api.limitless.exchange/markets/{slug}` | none |
+| Order book | `api.limitless.exchange/markets/{slug}/orderbook` | none |
+
+Market data is public. arbscope sends no key and no wallet address. There is no stream
+adapter yet: Limitless pairs are polled.
+
+The order book is published for the YES token, with sizes in raw units (a million to the
+share). arbscope derives NO asks from YES bids (a bid at `p` for `q` shares is an ask for NO
+at `1 − p` for `q`).
+
+## Limits
+
+None are published; the API answers `429` with `Retry-After` when it wants a client to slow
+down. arbscope keeps to 4 requests a second and honours `Retry-After`.
+
+## How pairs are found
+
+Limitless says which markets copy another venue's: `metadata.externalProvider` is
+`polymarket` and `metadata.externalSlug` is the Polymarket market's slug. That only nominates
+a candidate. The pair is made if one of these holds:
+
+- **Identical question.** The titles are the same words and the canonical rules texts are
+  identical, as for Predict.fun.
+- **Same price window.** Both markets state, in structured data, the same Chainlink
+  60-second TWAP stream read at the same two moments, and both rules say the later reading
+  wins on greater-or-equal (flag `WIN`). Each venue's rule has to follow its known sentence
+  from the first word, so the outcome, the comparison and the two readings are known to
+  belong together. On Limitless that is
+  `metadata.chainlinkDataStream`, `startAt` and `expirationTimestamp`; on Polymarket
+  `resolutionSource`, `eventStartTime` and `endDate`. The rules texts differ in wording and
+  are each hashed.
+
+Everything else is left out and counted. Most are outcome markets of a group ("Bologna" under
+"Bologna vs Palermo") whose title is not the Polymarket question and whose rules speak of
+"the listed club", so that only the title says which outcome it is; and daily or hourly
+"up or down" markets that read a different price source than Polymarket's. A pair that a
+person has compared can be added to the registry (`venue = "limitless"`, `market` is the
+slug); see [CONTRIBUTING.md](../../CONTRIBUTING.md).
+
+Markets that copy Kalshi, and markets on the older automated market maker, are not read.
+
+## Fees and order terms
+
+Published ([Fees](https://docs.limitless.exchange/user-guide/fees)): takers pay, makers do
+not, and only on markets with `metadata.fee: true`. Two schemes are live:
+
+- **Newer contracts** (`venue.feeModuleType` is `COLLATERAL`): `5% × (1 − price)` of the
+  order's value, in USDC, on buys and sells. Buying 100 shares at $0.40 costs $40.00 plus
+  $1.20. arbscope uses exactly this.
+- **Older contracts**: a buyer is charged in shares, 3.00% at prices up to $0.50 falling to
+  0.40% near $1. The curve is published as a table, not a formula, so arbscope charges the
+  3% ceiling at every price and marks the result as a bound: the true profit is the same or
+  higher.
+
+A market that does not say whether it charges a fee is not priced.
+
+`settings.takerDelayMs` holds marketable orders before matching (250 ms and 500 ms on the
+5- and 15-minute markets, 1.5 s on many sports markets). Such markets carry the `DLY` flag
+and are left out unless `--include-delayed` is given.
+
+No minimum order is published. arbscope assumes one dollar.
+
+A 5-minute market's book stops being served about half a minute before the market expires.
+arbscope treats that as no book.
+
+## Access and terms
+
+- The Terms of Service bar access from a list of sanctioned countries and regions, and bar
+  trading from others, including the United States and parts of Canada.
+- They license the site's content for personal, non-commercial use and forbid redistributing
+  it. arbscope keeps Limitless data only in files you ask for, and the project publishes
+  none.
+- `--no-limitless` (or `ARBSCOPE_NO_LIMITLESS=true`) leaves the venue out: it is not
+  contacted.
