@@ -20,10 +20,10 @@ a one-shot scan and as a live watch (polling, plus streams for Predict.fun). See
   with a per-order minimum is not treated as a percentage.
 - **Size comes from the whole book.** Each result is the most profitable quantity given both
   ladders, both venues' order minimums and your capital cap.
-- **Markets are paired on evidence.** A pair is made only when one venue names the other's
-  market as its mirror, the outcome labels correspond, and the rules texts are identical.
-  Titles never find a pair; they are only checked to say the same thing once a venue has
-  named its mirror. Outcomes are mapped by label, never by position.
+- **Markets are paired on evidence.** Similar titles never make a pair. A pair needs a
+  venue naming the other's market as its mirror with identical rules text, or both venues
+  stating the same price window in structured data, or a person's recorded review (see
+  below). Outcomes are mapped by label, never by position.
 - **Unknown is not zero.** A market whose fee, minimum order or structure the venue does not
   state is left out and counted, not priced with a guess.
 - **Every result is looked at twice.** A gap seen on the first pass is reported only if it is
@@ -36,17 +36,17 @@ a one-shot scan and as a live watch (polling, plus streams for Predict.fun). See
 Needs Rust 1.88 or newer.
 
 ```sh
-git clone <this repository> && cd arbscope
+git clone https://github.com/anshuman008/arbscope && cd arbscope
 cargo install --path crates/cli
 ```
 
-Predict.fun's API needs a key from its developer console. Put it in the environment or in a
-`.env` file in the directory you run from:
+Three venues want an API key; a venue whose key is missing is left out and the rest still
+run. Put keys in the environment or in a `.env` file in the directory you run from:
 
 ```sh
-PREDICT_API_KEY=...
-OPINION_API_KEY=...     # optional: Opinion is read at a lower rate without one
-WORLD_API_KEY=...       # optional: World is left out without one
+PREDICT_API_KEY=...     # from Predict.fun's developer console; left out without one
+OPINION_API_KEY=...     # Opinion is read at a lower rate without one
+WORLD_API_KEY=...       # World is left out without one
 ```
 
 Polymarket and Limitless need no key. These are read-only API keys. arbscope has no use for a wallet key
@@ -77,8 +77,9 @@ arbscope verify world:<ticker>                     # a World price window agains
 Pairs come from three places:
 
 - **A venue names its mirror.** Predict.fun and Limitless say which Polymarket market one of
-  theirs copies. That claim is then checked: same question wording, outcome names that
-  correspond, identical rules text.
+  theirs copies. That claim is then checked: the same question (the same title, or, where
+  Limitless lists an outcome under its event's heading, its name for that outcome inside
+  Polymarket's question), outcome names that correspond, identical rules text.
 - **The same price window** (`WIN`). Recurring "up or down" markets on Polymarket, Limitless
   and World each state, in structured data, which price feed is read and at which two
   moments. Two markets are paired when the feed and both moments are the same and both rules
@@ -112,19 +113,20 @@ long it lasted). `--log` appends every event and a health record each minute to 
 A gap is confirmed (`✓`) only after both venues' live order terms and both books have been
 read again since it opened, and it is still there.
 
-`watch` keeps itself current two ways:
+`watch` keeps itself current three ways:
 
-- every pair is polled, about once every 20 to 40 seconds;
+- every pair is polled, about once every 40 seconds with 7,000 pairs;
 - price-window pairs, which last minutes, are polled every few seconds, and new windows are
   picked up as the old ones close;
 - the pairs nearest to a profit (100 by default, `--stream-pairs`) are followed over both
   venues' WebSocket feeds and repriced on every book change.
 
 A book that is not refreshed within `--max-age-s` of being observed stops being used, whether
-or not anything else arrives. A stream that drops invalidates its books at once. When a
-stream misses one update for a book it asks for a fresh copy; for up to two seconds the old
-one may keep an existing result open (shown as `sync`) but cannot open, change or confirm
-one. Polling covers whatever a stream does not.
+or not anything else arrives. When a stream misses one update for a book it asks for a fresh
+copy; for up to two seconds the old one may keep an existing result open (shown as `sync`)
+but cannot open, change or confirm one. A stream that drops gets ten seconds to reconnect on
+the same terms; books it has not delivered again by then are dropped. Polling covers
+whatever a stream does not.
 
 The pricing engine reads no clock and does no I/O, so `replay` of a capture reproduces the
 run's events exactly. Captures are large (about 30 MB a minute with every pair).
