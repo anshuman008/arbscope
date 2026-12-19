@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>arbscope · Market scanner</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body id="scanner">
+<header><div class="wrap bar">
+<a class="brand" href="#scanner"><svg width="32" height="30" viewBox="0 0 32 30" fill="currentColor" aria-hidden="true"><path d="M0 26 13 3h6L6 26zm10 0L21 7l3 5-8 14zm10 0 6-10 6 10z"/></svg>arbscope</a>
+<nav><a href="#scanner">Scanner</a><a href="#activity">Activity</a><a href="#system">System</a><a href="#guide">How to read</a></nav>
+<div class="tools"><span id="connection" role="status">Connecting</span><span id="age"></span>
+<button id="theme" aria-label="Toggle theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<a class="repo" href="https://github.com/anshuman008/arbscope" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+</div></header>
+<main class="wrap">
+<div class="status" id="status"></div>
+<div id="metrics" class="panel"></div>
+<div class="overview">
+<section><div class="heading"><h2>Venues</h2><span>vs Polymarket</span></div>
+<div class="scroll"><table id="venues"><thead><tr><th>Venue</th><th>Pairs</th><th>Open</th><th title="Confirmed now">Conf.</th><th>Opened</th><th title="Confirmed since start">Conf. run</th><th>Closed</th><th>Median</th><th>P90</th><th>Med. ROI</th></tr></thead><tbody></tbody></table></div></section>
+<section class="history"><div class="heading"><h2>Gap history</h2><span id="period"></span></div>
+<div id="legend"></div><div class="plot"><canvas tabindex="0" aria-label="Open gaps by venue and changes per minute. Use left and right arrows for values."></canvas><output hidden></output></div>
+<div class="axis"><span id="first"></span><span><b>+ Opened</b> / − Closed per min</span><span id="last"></span></div></section>
+</div>
+<section id="open">
+<div class="heading filters"><h2>Open gaps <small id="count"></small></h2>
+<label class="search"><svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="2"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><input type="search" placeholder="Search markets…" aria-label="Search markets"></label>
+<select id="venue" aria-label="Filter open gaps by venue"></select>
+<label><input type="checkbox" id="confirmed">Confirmed only</label>
+<label><input type="checkbox" id="firm">Hide indicative</label></div>
+<div class="scroll tall"><table id="gaps"><thead><tr></tr></thead><tbody></tbody></table></div>
+</section>
+<div id="activity">
+<section><div class="heading"><h2>Nearest to a gap</h2><span>Top-of-book edge after fees · closest to zero first</span></div>
+<div class="scroll"><table id="nearest"><thead><tr><th>Question</th><th>Venue</th><th>Flags</th><th>Markets</th><th>Edge</th></tr></thead><tbody></tbody></table></div></section>
+<section><div class="heading"><h2>Recently closed</h2><select id="closedVenue" aria-label="Filter closed gaps by venue"></select></div>
+<div class="scroll"><table id="closed"><thead><tr><th>Closed UTC</th><th>Question</th><th>Venue</th><th>Lifetime</th><th>Capital</th><th>Last profit</th><th>Last ROI</th><th>Ever confirmed</th><th>Reason</th></tr></thead><tbody></tbody></table></div></section>
+</div>
+<div id="system"><section><div class="heading"><h2>Coverage</h2><span>Last discovery</span></div><div id="coverage"></div></section>
+<section><div class="heading"><h2>Health</h2><span id="capture"></span></div><div id="health"></div></section></div>
+<section id="guide"><div class="heading"><h2>How to read this</h2></div>
+<div class="copy"><div>
+<p>One set pairs an outcome on Polymarket with its complement on another venue. If the markets agree at settlement, the set pays $1. A gap exists when both purchases together cost less than $1 after fees.</p>
+<p><strong>Profit assumes both orders fill at the shown prices and both markets settle the same way.</strong> Sizing uses both full order books and venue fees. Prices in cents are the worst paid. A check means both books and both venues’ order terms were read again and the gap remained.</p>
+<p>Nearest shows pairs without an open gap. Edge is (1 − top-of-book set cost including fees) × 100%. A negative edge means cost exceeds $1. A positive edge alone does not establish a tradable size.</p>
+<p>Venue lifetimes and median ROI are run statistics. The overall median uses the latest closures (up to 200). Book ages are measured at the snapshot. Live books use streams.</p>
+</div><div id="flags"></div></div></section>
+<footer>Read-only · No orders placed or keys held · Not financial advice <a href="https://github.com/anshuman008/arbscope" target="_blank" rel="noopener noreferrer">Source on GitHub ↗</a></footer>
+</main>
+<dialog aria-labelledby="detailTitle"><div class="heading"><h2>Gap details</h2><span id="detailState" role="status"></span><form method="dialog"><button aria-label="Close details">×</button></form></div><div id="detail"></div></dialog>
+</body></html>
