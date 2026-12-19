@@ -263,6 +263,33 @@ impl Engine {
             .collect()
     }
 
+    /// The `n` pairs without an open track whose best prices are nearest to a profit, with
+    /// how far off each is: `1 −` the cost of one set at the top of both books, fees included.
+    /// Only pairs whose two books are still in use: the figure was true of those books.
+    pub fn nearest(&self, n: usize) -> Vec<(&Pair, Decimal)> {
+        let mut ranked: Vec<(Decimal, usize)> =
+            self.gaps
+                .iter()
+                .enumerate()
+                .filter_map(|(index, gap)| Some(((*gap)?, index)))
+                .filter(|(_, index)| {
+                    let pair = &self.pairs[*index];
+                    let (a, b) = keys(pair);
+                    self.books.live(&a).is_some()
+                        && self.books.live(&b).is_some()
+                        && !self.tracks.keys().any(|t| {
+                            t.a == pair.a.id && t.venue_b == pair.b.venue && t.b == pair.b.id
+                        })
+                })
+                .collect();
+        ranked.sort_by(|x, y| (y.0, x.1).cmp(&(x.0, y.1)));
+        ranked
+            .into_iter()
+            .take(n)
+            .map(|(gap, index)| (&self.pairs[index], gap))
+            .collect()
+    }
+
     /// Applies one input that happened at `now` and returns what changed as a result.
     pub fn apply(&mut self, now: Millis, input: Input) -> Vec<Event> {
         let mut events = Vec::new();
