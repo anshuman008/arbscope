@@ -1,5 +1,6 @@
 //! arbscope: a read-only scanner for price gaps between prediction markets.
 
+mod state;
 mod tui;
 
 use std::io::{BufRead, BufReader, IsTerminal, Read};
@@ -27,6 +28,7 @@ use comfy_table::presets::UTF8_BORDERS_ONLY;
 use comfy_table::{Cell, CellAlignment, ContentArrangement, Table};
 use jiff::Timestamp;
 use rust_decimal::Decimal;
+use state::Published;
 
 /// `watch` runs for days and replaces a large set of pairs every few minutes. The system
 /// allocator on Linux kept what each replacement freed (measured: about 50 MB more resident
@@ -147,6 +149,10 @@ struct WatchArgs {
     /// Append every event, and the run's health once a minute, to this file as JSON lines.
     #[arg(long)]
     log: Option<PathBuf>,
+    /// Keep the live state in this file as JSON, rewritten about once a second, for a
+    /// display other than this terminal to read.
+    #[arg(long)]
+    state: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -644,7 +650,7 @@ async fn watch_command(venues: &VenueArgs, args: WatchArgs) -> Result<()> {
     if full_screen {
         eprintln!("Reading both venues' listings (about a minute)...");
         let (sink, view, quit) = tui::start().context("start the full-screen view")?;
-        let mut sink = Logged::new(sink, log);
+        let mut sink = Logged::new(Published::new(sink, args.state.clone()), log);
         let result = tokio::select! {
             result = watch::watch(scanner, &options, &mut capture, &mut sink) => result,
             _ = quit => Ok(()),
@@ -655,7 +661,8 @@ async fn watch_command(venues: &VenueArgs, args: WatchArgs) -> Result<()> {
         capture.flush();
         return Ok(result?);
     }
-    let mut timeline = Logged::new(Timeline::new(args.json, true), log);
+    let timeline = Published::new(Timeline::new(args.json, true), args.state.clone());
+    let mut timeline = Logged::new(timeline, log);
     if !args.json {
         eprintln!(
             "Watching. A gap is conditional on both orders filling and both markets settling \
@@ -669,9 +676,10 @@ async fn watch_command(venues: &VenueArgs, args: WatchArgs) -> Result<()> {
     }
     capture.flush();
     if !args.json {
+        let totals = timeline.inner.inner();
         eprintln!(
             "\nStopped. {} opened, {} confirmed, {} closed.",
-            timeline.inner.opened, timeline.inner.confirmed, timeline.inner.closed
+            totals.opened, totals.confirmed, totals.closed
         );
     }
     Ok(())
