@@ -2,6 +2,8 @@
 
 A read-only scanner for price gaps between prediction markets.
 
+![arbscope watch in a terminal: live gaps across five venues, sorted by profit and by return, with the order books behind the selected gap, then the coverage and health tabs](docs/media/watch.gif)
+
 When the same yes/no question trades on two venues, buying "Yes" on one and "No" on the other
 pays 1 whatever happens. If the two cost less than 1 after fees, the difference is profit,
 provided both orders fill and both markets settle the same way. arbscope finds those pairs,
@@ -138,6 +140,8 @@ run's events exactly. Captures are large (about 30 MB a minute with every pair).
 second. [`web/`](web) is a static page that reads it from beside itself: open gaps with both
 legs' books, the pairs nearest to a gap, recent closes, lifetimes and returns per venue, a
 day of history and the run's health. It has no build step and loads nothing from other sites.
+
+![The web view during a 28-hour run: pairs and gaps per venue, a day of gap history with a tooltip, and the open gaps table](docs/media/web.gif)
 
 ```sh
 arbscope watch --state web/state.json
