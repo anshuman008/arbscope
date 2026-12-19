@@ -150,7 +150,6 @@ function summary() {
   stats('#metrics',[
     ['Open gaps',num(open)],['Confirmed',num(open_confirmed),'good'],
     ['Best profit',money(best('profit')),'good'],['Best ROI',pct(best('roi_pct')),'good'],
-    ['Total capital',money(sum(gaps,'capital'))],['Total profit',money(sum(gaps,'profit')),'good'],
     ['Opened this run',num(sum(vs,'opened'))],['Median lifetime',duration(median)]
   ]);
   $('#metrics').lastChild.title = 'Based on the most recent '+lives.length+' closures';

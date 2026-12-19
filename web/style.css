@@ -51,11 +51,10 @@ nav a:first-child { border-color:var(--mint); color:var(--text) }
 .status b { max-width:180px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 .status .good:before { content:"● "; font-size:10px }
 .panel,section,dialog,article { border:1px solid var(--border); border-radius:10px; background:var(--panel); min-width:0; overflow:hidden }
-#metrics { display:grid; grid-template-columns:repeat(8,1fr); padding:19px 0 }
+#metrics { display:grid; grid-template-columns:repeat(6,1fr); padding:19px 0 }
 #metrics .stat { flex-direction:column; align-items:start; gap:6px; padding:0 clamp(12px,1.5vw,28px); border-left:1px solid var(--line) }
 #metrics .stat:first-child { border:none }
 #metrics b { font-size:clamp(18px,1.65vw,28px); font-weight:600; letter-spacing:-.055em }
-#metrics .stat:nth-child(5) b { font-size:clamp(16px,1.5vw,26px) }
 main { display:grid; grid-template-columns:minmax(0,1fr); gap:16px }
 #status { margin-bottom:-16px }
 .overview,#system,.copy,.legs,#activity { display:grid; gap:16px; grid-template-columns:minmax(685px,1.75fr) minmax(0,1fr) }
@@ -193,9 +192,9 @@ dd { margin:0; text-align:right; font-family:var(--mono) }
 @media (max-width:1120px) {
   .overview { grid-template-columns:minmax(0,1fr) }
   .history { min-height:240px }
-  #metrics { grid-template-columns:repeat(4,1fr); row-gap:18px }
-  #metrics .stat:nth-child(5) { border:none }
-  #metrics b,#metrics .stat:nth-child(5) b { font-size:21px }
+  #metrics { grid-template-columns:repeat(3,1fr); row-gap:18px }
+  #metrics .stat:nth-child(4) { border:none }
+  #metrics b { font-size:21px }
   #system { grid-template-columns:minmax(0,1fr) }
   .bar { gap:24px }
   nav { gap:16px }
@@ -227,7 +226,7 @@ dd { margin:0; text-align:right; font-family:var(--mono) }
   #metrics { grid-template-columns:repeat(2,1fr); padding:12px 0; row-gap:12px }
   #metrics .stat { gap:2px; padding-inline:14px }
   #metrics .stat:nth-child(odd) { border:none }
-  #metrics b,#metrics .stat:nth-child(5) b { font-size:18px }
+  #metrics b { font-size:18px }
   .heading { padding-inline:12px; font-size:11px }
   .history { padding-inline:12px }
   #legend { gap:8px }
