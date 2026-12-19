@@ -2,3 +2,5 @@
 .env
 *.jsonl
 /captures/
+/web/state.json
+/web/state.json.tmp
