@@ -66,6 +66,7 @@ arbscope scan --log scan.jsonl  # keep every step and the books behind each resu
 arbscope watch                  # live view: gaps as they open, confirm and close
 arbscope watch --plain          # the same as a line per event; --json for machines
 arbscope watch --log run-events.jsonl --capture run.jsonl
+arbscope watch --state web/state.json  # also keep the live state for the web page
 arbscope replay run.jsonl       # re-run a capture: same inputs, same timeline
 arbscope pairs --rejected       # what was paired, and why the rest was not
 arbscope verify 5086205         # one Predict.fun market: rules, mapping, terms, verdict
@@ -131,6 +132,22 @@ whatever a stream does not.
 The pricing engine reads no clock and does no I/O, so `replay` of a capture reproduces the
 run's events exactly. Captures are large (about 30 MB a minute with every pair).
 
+### Web view
+
+`watch --state <file>` also keeps the live state in one JSON file, replaced whole about once a
+second. [`web/`](web) is a static page that reads it from beside itself: open gaps with both
+legs' books, the pairs nearest to a gap, recent closes, lifetimes and returns per venue, a
+day of history and the run's health. It has no build step and loads nothing from other sites.
+
+```sh
+arbscope watch --state web/state.json
+python3 -m http.server 8000 --bind 127.0.0.1 --directory web
+```
+
+Then open http://127.0.0.1:8000. Any static file server works. To look at the page without a
+run, copy the sample in first: `cp web/fixtures/state.json web/state.json`. A snapshot that
+stops changing is marked stale after ten seconds, so the sample shows as stale.
+
 ## Reading a result
 
 ```
@@ -152,6 +169,8 @@ in full at those limits, both markets settle the same way, and both collaterals 
 | `arbscope-venues` | read-only adapters: Polymarket and Predict.fun (REST and WebSocket), Opinion, Limitless and World (REST) |
 | `arbscope-engine` | matching, the deterministic engine (book store, tracker), scan, watch, replay |
 | `arbscope` | the command-line tool |
+
+`web/` is the static page described under [Web view](#web-view).
 
 Design and its history: [docs/DESIGN.md](docs/DESIGN.md), [docs/reviews](docs/reviews).
 Per-venue notes: [docs/venues](docs/venues/README.md). Reporting a problem:
