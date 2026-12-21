@@ -3,9 +3,16 @@
 //! This is what a display other than this terminal reads: a web page served as static files
 //! beside it needs nothing else. The file is replaced whole, by rename, so a reader never
 //! sees half of one. Nothing here feeds back into pricing.
+//!
+//! The disk is written from a thread of its own. The loop that prices books only builds the
+//! document, so a slow disk delays the file and not the pricing.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::thread::JoinHandle;
 
 use arbscope_core::settlement::Coupling;
 use arbscope_core::sizing::{LegFill, LegId};
@@ -167,10 +174,71 @@ struct Document<'a> {
     health: &'a Health,
 }
 
+/// Replaces the state file from a thread of its own. It holds at most one document that is
+/// waiting to be written; one that arrives while the disk is still busy is skipped, since a
+/// newer one follows within a second.
+struct Writer {
+    documents: Option<SyncSender<Vec<u8>>>,
+    failed: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Writer {
+    fn start(path: PathBuf) -> std::io::Result<Self> {
+        let (documents, waiting) = sync_channel::<Vec<u8>>(1);
+        let failed = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::Builder::new()
+            .name("state-file".into())
+            .spawn({
+                let failed = Arc::clone(&failed);
+                move || {
+                    for document in waiting {
+                        if let Err(e) = replace(&path, &document) {
+                            tracing::error!(
+                                "state file {} could not be written, publishing stopped: {e}",
+                                path.display()
+                            );
+                            failed.store(true, Ordering::Relaxed);
+                            return;
+                        }
+                    }
+                }
+            })?;
+        Ok(Self {
+            documents: Some(documents),
+            failed,
+            thread: Some(thread),
+        })
+    }
+
+    /// Hands over a document. `false` once writing has failed, after which nothing more is
+    /// written.
+    fn write(&self, document: Vec<u8>) -> bool {
+        if self.failed.load(Ordering::Relaxed) {
+            return false;
+        }
+        match self.documents.as_ref().map(|d| d.try_send(document)) {
+            Some(Ok(()) | Err(TrySendError::Full(_))) => true,
+            Some(Err(TrySendError::Disconnected(_))) | None => false,
+        }
+    }
+}
+
+impl Drop for Writer {
+    /// Waits for the document already handed over, so the file ends on the last state.
+    fn drop(&mut self) {
+        self.documents = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// Passes everything on to another sink and keeps the state file current.
 pub struct Published<S> {
     inner: S,
     path: Option<PathBuf>,
+    writer: Option<Writer>,
     started_at: Timestamp,
     written_at: Option<Millis>,
     closed: VecDeque<ClosedView>,
@@ -187,6 +255,7 @@ impl<S> Published<S> {
         Self {
             inner,
             path,
+            writer: None,
             started_at: Timestamp::now(),
             written_at: None,
             closed: VecDeque::new(),
@@ -383,6 +452,19 @@ impl<S> Published<S> {
         let Some(path) = self.path.clone() else {
             return;
         };
+        if self.writer.is_none() {
+            match Writer::start(path.clone()) {
+                Ok(writer) => self.writer = Some(writer),
+                Err(e) => {
+                    tracing::error!(
+                        "state file {} has no writer, publishing stopped: {e}",
+                        path.display()
+                    );
+                    self.path = None;
+                    return;
+                }
+            }
+        }
         let gaps: Vec<GapView> = engine
             .tracks()
             .keys()
@@ -422,22 +504,29 @@ impl<S> Published<S> {
             history: &self.history,
             health,
         };
-        if let Err(e) = replace(&path, &document) {
-            tracing::error!(
-                "state file {} could not be written, publishing stopped: {e}",
-                path.display()
-            );
+        let written = match serde_json::to_vec(&document) {
+            Ok(bytes) => self.writer.as_ref().is_some_and(|w| w.write(bytes)),
+            Err(e) => {
+                tracing::error!(
+                    "state file {} could not be built, publishing stopped: {e}",
+                    path.display()
+                );
+                false
+            }
+        };
+        if !written {
             self.path = None;
+            self.writer = None;
         }
     }
 }
 
 /// Writes `document` beside `path` and renames it into place.
-fn replace(path: &Path, document: &impl Serialize) -> std::io::Result<()> {
+fn replace(path: &Path, document: &[u8]) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".tmp");
     let scratch = path.with_file_name(name);
-    std::fs::write(&scratch, serde_json::to_vec(document)?)?;
+    std::fs::write(&scratch, document)?;
     std::fs::rename(&scratch, path)
 }
 
@@ -532,10 +621,35 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("arbscope-state-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.json");
-        replace(&path, &serde_json::json!({ "n": 1 })).unwrap();
-        replace(&path, &serde_json::json!({ "n": 2 })).unwrap();
+        replace(&path, br#"{"n":1}"#).unwrap();
+        replace(&path, br#"{"n":2}"#).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"n":2}"#);
         assert!(!dir.join("state.json.tmp").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_writer_finishes_what_it_was_given_before_it_stops() {
+        let dir = std::env::temp_dir().join(format!("arbscope-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let writer = Writer::start(path.clone()).unwrap();
+        assert!(writer.write(br#"{"n":1}"#.to_vec()));
+        drop(writer);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"n":1}"#);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_writer_that_cannot_write_says_so() {
+        let dir = std::env::temp_dir().join(format!("arbscope-nowhere-{}", std::process::id()));
+        let writer = Writer::start(dir.join("missing").join("state.json")).unwrap();
+        // The first document is always accepted; the failure shows once it has been tried.
+        assert!(writer.write(b"{}".to_vec()));
+        let failed = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            !writer.write(b"{}".to_vec())
+        });
+        assert!(failed);
     }
 }
