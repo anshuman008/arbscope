@@ -221,8 +221,57 @@ impl BookStore {
         }
     }
 
+    /// One connection of the venue's stream is alive at `now`: the streamed books among
+    /// `listings` stay current. As [`heartbeat`](Self::heartbeat), but costs the size of the
+    /// shard rather than of the store, and says nothing about the venue's other books.
+    pub fn heartbeat_listings(&mut self, venue: VenueId, listings: &[String], now: Millis) {
+        let deadline = now.saturating_add(self.max_age);
+        for id in listings {
+            let key = ListingKey::new(venue, id);
+            if let Some(BookState::Live(live)) = self.books.get_mut(&key)
+                && live.streamed
+                && live.doubt.is_none()
+                && live.deadline != deadline
+            {
+                live.deadline = deadline;
+                self.deadlines.push(Reverse((deadline, key)));
+            }
+        }
+    }
+
+    /// One connection of the venue's stream went down and is reconnecting: the streamed books
+    /// among `listings` are put in doubt, as [`doubt_streamed`](Self::doubt_streamed) does
+    /// for the whole venue. Polled books and listings the store does not hold are left alone.
+    pub fn doubt_listings(
+        &mut self,
+        venue: VenueId,
+        listings: &[String],
+        reason: &str,
+        now: Millis,
+        grace: Millis,
+    ) {
+        for id in listings {
+            let key = ListingKey::new(venue, id);
+            if matches!(self.books.get(&key), Some(BookState::Live(live)) if live.streamed) {
+                self.doubt(key, reason, now, grace);
+            }
+        }
+    }
+
     /// Expires every book whose age budget ended at or before `now`.
     pub fn expire(&mut self, now: Millis) {
+        // At full coverage, heartbeats can extend thousands of deadlines per second.
+        // Rebuild occasionally so obsolete entries cannot grow with the message rate.
+        if self.deadlines.len() > self.books.len().saturating_mul(4).max(1024) {
+            self.deadlines = self
+                .books
+                .iter()
+                .filter_map(|(key, state)| match state {
+                    BookState::Live(live) => Some(Reverse((live.deadline, key.clone()))),
+                    BookState::Invalid { .. } => None,
+                })
+                .collect();
+        }
         while let Some(Reverse((deadline, _))) = self.deadlines.peek() {
             if *deadline > now {
                 break;
@@ -293,6 +342,23 @@ mod tests {
 
     fn key(id: &str) -> ListingKey {
         ListingKey::new(VenueId::Predict, id)
+    }
+
+    #[test]
+    fn repeated_heartbeats_bound_deadlines_without_extending_other_books() {
+        let mut store = BookStore::new(10000);
+        store.install(key("a"), book(), true, 0);
+        store.install(key("b"), book(), true, 0);
+        for now in 1..5_000 {
+            store.heartbeat_listings(VenueId::Predict, &["a".into()], now);
+            store.expire(now);
+        }
+        assert!(store.deadlines.len() <= 1024);
+        store.expire(10_000);
+        assert!(store.live(&key("a")).is_some());
+        assert!(store.live(&key("b")).is_none());
+        store.expire(14_999);
+        assert!(store.live(&key("a")).is_none());
     }
 
     #[test]
@@ -411,5 +477,54 @@ mod tests {
                 reason: "stream down".into()
             })
         );
+    }
+
+    #[test]
+    fn a_shard_refreshes_and_doubts_only_its_own_streamed_books() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let mut store = BookStore::new(1_000);
+        store.install(key("a"), book(), true, 0);
+        store.install(key("b"), book(), true, 0);
+        store.install(key("polled"), book(), false, 0);
+        store.install(ListingKey::new(VenueId::Polymarket, "a"), book(), true, 0);
+        store.drain_dirty();
+
+        // Only the named streamed book of the named venue is kept current. A listing the
+        // store does not hold is ignored, and a polled one is not made to live longer.
+        store.heartbeat_listings(VenueId::Predict, &ids(&["a", "polled", "unknown"]), 900);
+        store.expire(1_500);
+        assert!(store.live(&key("a")).is_some());
+        assert!(store.live(&key("b")).is_none());
+        assert!(store.live(&key("polled")).is_none());
+        assert!(
+            store
+                .live(&ListingKey::new(VenueId::Polymarket, "a"))
+                .is_none()
+        );
+        assert_eq!(store.state(&key("unknown")), None);
+
+        // A shard going down doubts its streamed books and nothing else.
+        store.install(key("b"), book(), true, 1_500);
+        store.install(key("polled"), book(), false, 1_500);
+        store.doubt_listings(
+            VenueId::Predict,
+            &ids(&["a", "polled"]),
+            "shard down",
+            1_600,
+            100,
+        );
+        assert!(store.live(&key("a")).unwrap().doubted());
+        assert!(!store.live(&key("b")).unwrap().doubted());
+        assert!(!store.live(&key("polled")).unwrap().doubted());
+        // Its heartbeat does not rescue a doubted book; only a fresh streamed book does.
+        store.heartbeat_listings(VenueId::Predict, &ids(&["a", "b"]), 1_650);
+        store.expire(1_700);
+        assert_eq!(
+            store.state(&key("a")),
+            Some(&BookState::Invalid {
+                reason: "shard down".into()
+            })
+        );
+        assert!(store.live(&key("b")).is_some() && store.live(&key("polled")).is_some());
     }
 }

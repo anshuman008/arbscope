@@ -17,7 +17,7 @@ use arbscope_venues::{BookSnapshot, VenueId};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::evaluate::evaluate;
+use crate::evaluate::watch_outcomes;
 use crate::matcher::{Flag, Pair, Policy};
 use crate::store::{BookStore, ListingKey, LiveBook, Millis};
 
@@ -86,6 +86,22 @@ pub enum Input {
     /// [`Config::reconnect_grace_ms`], but open and confirm nothing; those the stream has not
     /// delivered again by then are not used.
     StreamDown { venue: VenueId, reason: String },
+    /// One connection (shard) of a venue's stream is connected and delivering: the streamed
+    /// books of the listings it carries are current. `listings` are listing ids as in
+    /// [`ListingKey::id`] (for Polymarket the condition id, not a token id). Says nothing
+    /// about the venue's other shards.
+    ShardAlive {
+        venue: VenueId,
+        listings: Vec<String>,
+    },
+    /// One connection (shard) of a venue's stream went down and is reconnecting. As
+    /// [`Input::StreamDown`], for the streamed books of the listings it carries only: they
+    /// stay in use for [`Config::reconnect_grace_ms`], but open and confirm nothing.
+    ShardDown {
+        venue: VenueId,
+        listings: Vec<String>,
+        reason: String,
+    },
     /// A listing's book can no longer be trusted.
     Invalidate { listing: ListingKey, reason: String },
     /// A listing's stream missed an update and is fetching a fresh book. The old one stays in
@@ -329,6 +345,18 @@ impl Engine {
                 let grace = self.config.reconnect_grace_ms;
                 self.books.doubt_streamed(venue, &reason, now, grace);
             }
+            Input::ShardAlive { venue, listings } => {
+                self.books.heartbeat_listings(venue, &listings, now);
+            }
+            Input::ShardDown {
+                venue,
+                listings,
+                reason,
+            } => {
+                let grace = self.config.reconnect_grace_ms;
+                self.books
+                    .doubt_listings(venue, &listings, &reason, now, grace);
+            }
             Input::Invalidate { listing, reason } => self.books.invalidate(listing, &reason),
             Input::Doubt { listing, reason } => {
                 let grace = self.config.resync_grace_ms;
@@ -480,7 +508,7 @@ impl Engine {
             max_capital: self.config.max_capital,
             set_increment: None,
         };
-        let quotes = evaluate(pair, &live_a.book, &live_b.book, limits);
+        let quotes = watch_outcomes(pair, &live_a.book, &live_b.book, limits);
         let (seen_a, seen_b) = (live_a.observations, live_b.observations);
         let terms_read = |key| self.terms_read.get(key).copied().unwrap_or_default();
         let (terms_a, terms_b) = (terms_read(&key_a), terms_read(&key_b));
@@ -488,8 +516,10 @@ impl Engine {
             self.gaps[index] = gap;
         }
         for (id, quote) in ids.into_iter().zip(quotes) {
-            let sizing = match quote.outcome {
-                Outcome::Opportunity(sizing) if sizing.profit >= self.config.min_profit => sizing,
+            let sizing = match quote {
+                Some(Outcome::Opportunity(sizing)) if sizing.profit >= self.config.min_profit => {
+                    sizing
+                }
                 _ => {
                     self.close(id, "no longer profitable", now, events);
                     continue;
@@ -566,7 +596,7 @@ pub struct CaptureHeader {
     pub config: Config,
 }
 
-pub const CAPTURE_SCHEMA: u32 = 4;
+pub const CAPTURE_SCHEMA: u32 = 5;
 
 #[cfg(test)]
 mod tests {
@@ -877,6 +907,91 @@ mod tests {
         assert!(engine.apply(1_100, streamed(cheap_a())).is_empty());
         let events = engine.apply(1_200, streamed(cheap_b()));
         assert_eq!(kinds(&events), ["opened"]);
+    }
+
+    fn shard_alive(of: (VenueId, &str)) -> Input {
+        Input::ShardAlive {
+            venue: of.0,
+            listings: vec![of.1.to_string()],
+        }
+    }
+
+    fn shard_down(venue: VenueId, listings: &[&str]) -> Input {
+        Input::ShardDown {
+            venue,
+            listings: listings.iter().map(|id| id.to_string()).collect(),
+            reason: "shard down".into(),
+        }
+    }
+
+    #[test]
+    fn a_shard_keeps_only_its_own_listings_current() {
+        let mut engine = engine();
+        engine.apply(0, streamed(cheap_a()));
+        engine.apply(0, streamed(cheap_b()));
+        assert_eq!(engine.tracks().len(), 1);
+        // A's shard is alive; the shard alive on B's venue carries some other listing.
+        engine.apply(60_000, shard_alive(A));
+        engine.apply(60_000, shard_alive((B.0, "other")));
+        assert!(engine.apply(89_999, Input::Tick).is_empty());
+        let events = engine.apply(90_000, Input::Tick);
+        let [Event::Closed { reason, .. }] = events.as_slice() else {
+            panic!("expected a close, got {events:?}");
+        };
+        assert_eq!(reason, "Predict.fun book expired");
+        assert_eq!(engine.live_books(), 1);
+    }
+
+    #[test]
+    fn a_shard_that_goes_down_doubts_only_its_own_listings() {
+        let mut engine = engine();
+        engine.apply(0, streamed(cheap_a()));
+        engine.apply(0, streamed(cheap_b()));
+        // Another shard of B's venue drops: this pair is untouched, well past the grace.
+        assert!(engine.apply(1_000, shard_down(B.0, &["other"])).is_empty());
+        assert!(engine.apply(20_000, Input::Tick).is_empty());
+        assert!(!engine.book(&ListingKey::new(B.0, B.1)).unwrap().doubted());
+
+        // B's own shard drops. Its heartbeat does not extend the book in doubt, and the
+        // track closes for that reason when the grace period ends.
+        assert!(engine.apply(21_000, shard_down(B.0, &[B.1])).is_empty());
+        assert!(engine.apply(25_000, shard_alive(B)).is_empty());
+        assert!(engine.apply(30_999, Input::Tick).is_empty());
+        let events = engine.apply(31_000, Input::Tick);
+        let [Event::Closed { reason, .. }] = events.as_slice() else {
+            panic!("expected a close, got {events:?}");
+        };
+        assert_eq!(reason, "Predict.fun book shard down");
+    }
+
+    #[test]
+    fn a_shard_that_reconnects_in_time_keeps_its_tracks_and_opens_nothing_meanwhile() {
+        let mut engine = engine();
+        engine.apply(0, streamed(book(A, dec!(0.60), dec!(0.65))));
+        engine.apply(0, streamed(cheap_b()));
+        engine.apply(1_000, shard_down(B.0, &[B.1]));
+        // A turning cheap against a book whose shard is down is not evidence of a gap.
+        assert!(engine.apply(1_100, streamed(cheap_a())).is_empty());
+        // The shard is back with the same prices before the grace period ends.
+        assert_eq!(kinds(&engine.apply(9_000, streamed(cheap_b()))), ["opened"]);
+        engine.apply(9_000, shard_alive(A));
+        assert!(engine.apply(30_000, Input::Tick).is_empty());
+        assert_eq!(engine.tracks().len(), 1);
+    }
+
+    #[test]
+    fn shard_inputs_are_recorded_by_listing_id() {
+        let down = shard_down(B.0, &[B.1]);
+        let line = serde_json::to_string(&down).unwrap();
+        assert!(line.contains(r#""kind":"shard_down""#) && line.contains(r#""listings":["7"]"#));
+        assert_eq!(serde_json::from_str::<Input>(&line).unwrap(), down);
+        let alive = shard_alive(A);
+        let line = serde_json::to_string(&alive).unwrap();
+        assert!(line.contains(r#""kind":"shard_alive""#));
+        assert_eq!(serde_json::from_str::<Input>(&line).unwrap(), alive);
+        // Captures made before shards still read.
+        let legacy = r#"{"kind":"stream_down","venue":"predict","reason":"x"}"#;
+        assert!(serde_json::from_str::<Input>(legacy).is_ok());
     }
 
     fn doubt(of: (VenueId, &str)) -> Input {

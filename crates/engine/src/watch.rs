@@ -1,12 +1,11 @@
 //! Keeps the engine fed.
 //!
-//! Four sources run side by side and report into one queue:
+//! Concurrent sources feed one event loop:
 //!
 //! - a **sweeper** that polls every pair's books in rounds, forever;
 //! - a **rechecker** that gives anything newly opened a second look (live order terms, then
 //!   both books again);
-//! - **streams** for the pairs nearest to a profit, so those are priced on every book change
-//!   rather than once a sweep;
+//! - **streams** that reprice selected pairs on each book change;
 //! - a **rediscovery** timer that rebuilds the set of pairs, and between rebuilds follows
 //!   recurring price windows, which are replaced by new markets every few minutes;
 //! - a **window sweeper** that polls those short-lived pairs every few seconds.
@@ -22,11 +21,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::latency::Latency;
+use crate::pool::{Pool, Targets};
 use arbscope_core::model::Ladder;
 use arbscope_core::terms::MarketTerms;
-use arbscope_venues::stream::{StreamEvent, StreamHandle};
 use arbscope_venues::{
-    BookSnapshot, VenueError, VenueId, polymarket, polymarket_stream, predict_stream,
+    BookSnapshot, VenueError, VenueId, limitless_stream, polymarket_stream, predict_stream,
 };
 use futures_util::StreamExt;
 use jiff::Timestamp;
@@ -64,17 +64,20 @@ pub struct WatchOptions {
     pub max_markets: usize,
     /// How often to rebuild the set of pairs.
     pub rediscover_every: Duration,
-    /// Live streams for the pairs nearest to a profit. `None` polls only.
+    /// Live streams for selected pairs. `None` polls only.
     pub streams: Option<StreamOptions>,
 }
 
 #[derive(Clone, Debug)]
 pub struct StreamOptions {
-    /// How many pairs to follow by stream.
-    pub pairs: usize,
+    /// None selects all supported pairs, including ones without a polled price.
+    pub pairs: Option<usize>,
+    /// Listings per connection (a Polymarket listing needs two tokens).
+    pub shard_size: usize,
+    pub limitless_url: Option<String>,
     pub polymarket_url: String,
     pub predict_url: String,
-    pub predict_api_key: String,
+    pub predict_api_key: Option<String>,
 }
 
 /// Where a run stands after a sweep.
@@ -105,10 +108,20 @@ pub enum StreamState {
 /// How the run itself is doing, as opposed to what it found.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Health {
+    /// Adapter timestamp to dequeue, in the same venue order as sockets.
+    pub stream_queue: [Latency; 3],
+    /// Monotonic engine apply time on streamed books only.
+    pub stream_apply: Latency,
     /// Where every market went at the last discovery.
     pub funnel: Funnel,
     pub polymarket_stream: StreamState,
     pub predict_stream: StreamState,
+    pub limitless_stream: StreamState,
+    pub limitless_drops: u64,
+    /// Connected and planned sockets, in Polymarket, Predict.fun, Limitless order.
+    pub sockets: [(usize, usize); 3],
+    pub targeted_pairs: usize,
+    pub overflow_pairs: usize,
     /// Times each stream went down.
     pub polymarket_drops: u64,
     pub predict_drops: u64,
@@ -542,21 +555,62 @@ async fn rediscoverer(
     }
 }
 
-/// One Polymarket token's latest streamed asks.
-type TokenBook = (Ladder, Option<Timestamp>, Timestamp);
-
-/// The streams and what they are following.
+/// Bound fan-out even when the registry grows unexpectedly.
+const MAX_SHARDS: usize = 128;
 struct Streams {
-    pairs: usize,
-    polymarket: StreamHandle,
-    predict: StreamHandle,
-    /// Polymarket token → (condition id, outcome index), for followed listings.
-    tokens: HashMap<String, (String, usize)>,
-    /// Followed Predict.fun market ids.
-    markets: HashSet<String>,
-    /// Polymarket listings are streamed one token at a time; a book is fed once both halves
-    /// are in.
-    halves: HashMap<String, [Option<TokenBook>; 2]>,
+    options: StreamOptions,
+    pm: Pool<Ladder>,
+    pf: Pool<[Ladder; 2]>,
+    lm: Pool<[Ladder; 2]>,
+}
+
+impl Streams {
+    fn new(options: StreamOptions) -> Self {
+        let size = options.shard_size;
+        let pm = options.polymarket_url.clone();
+        let pf = options.predict_url.clone();
+        let key = options.predict_api_key.clone().unwrap_or_default();
+        let lm = options.limitless_url.clone().unwrap_or_default();
+        Self {
+            options,
+            pm: Pool::new(VenueId::Polymarket, size, move |tx| {
+                polymarket_stream::spawn(&pm, tx)
+            }),
+            pf: Pool::new(VenueId::Predict, size, move |tx| {
+                predict_stream::spawn(&pf, &key, tx)
+            }),
+            lm: Pool::new(VenueId::Limitless, size, move |tx| {
+                limitless_stream::spawn(&lm, tx)
+            }),
+        }
+    }
+    fn ramp(&mut self, health: &mut Health) {
+        self.pm.ramp();
+        self.pf.ramp();
+        self.lm.ramp();
+        let (pm, a, b) = self.pm.health();
+        let (pf, c, d) = self.pf.health();
+        let (lm, e, f) = self.lm.health();
+        health.polymarket_stream = pm;
+        health.predict_stream = pf;
+        health.limitless_stream = lm;
+        health.stream_queue = [
+            self.pm.latency.clone(),
+            self.pf.latency.clone(),
+            self.lm.latency.clone(),
+        ];
+        health.sockets = [(a, b), (c, d), (e, f)];
+    }
+    async fn next(streams: &mut Option<Self>) -> Result<Option<Input>, VenueError> {
+        let Some(s) = streams else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            input=s.pm.recv()=>input,
+            input=s.pf.recv()=>input,
+            input=s.lm.recv()=>input,
+        }
+    }
 }
 
 struct Run<'a> {
@@ -585,7 +639,13 @@ impl Run<'_> {
         self.capture.record(&stamped);
         self.health.inputs += 1;
         self.health.capture_complete = !self.capturing || self.capture.complete();
+        let start = matches!(&stamped.input, Input::Book { streamed: true, .. }).then(Instant::now);
         let events = self.engine.apply(at, stamped.input);
+        if let Some(start) = start {
+            self.health
+                .stream_apply
+                .record(i128::from(start.elapsed().as_nanos() as u64));
+        }
         for event in &events {
             if let Event::Opened { track, .. } = event
                 && let Some(pair) = self.engine.pair_of(track)
@@ -708,137 +768,70 @@ impl Run<'_> {
         self.feed(self.now(), Input::Books { books });
     }
 
-    fn polymarket_event(&mut self, streams: &mut Streams, event: StreamEvent<Ladder>) {
-        let at = self.now();
-        let venue = VenueId::Polymarket;
-        match event {
-            StreamEvent::Up => self.health.polymarket_stream = StreamState::Live,
-            StreamEvent::Alive => self.feed(at, Input::StreamAlive { venue }),
-            StreamEvent::Down { reason } => {
-                streams.halves.clear();
-                self.health.polymarket_stream = StreamState::Down(reason.clone());
-                self.health.polymarket_drops += 1;
-                self.feed(at, Input::StreamDown { venue, reason });
-            }
-            StreamEvent::Book {
-                key,
-                book,
-                venue_time,
-                received,
-            } => {
-                // A late message for a token no longer followed is dropped.
-                let Some((condition, outcome)) = streams.tokens.get(&key) else {
-                    return;
-                };
-                let halves = streams.halves.entry(condition.clone()).or_default();
-                halves[*outcome] = Some((book, venue_time, received));
-                let [Some(first), Some(second)] = halves else {
-                    return;
-                };
-                let join = |half: &TokenBook| polymarket::TokenBook {
-                    asks: half.0.clone(),
-                    venue_time: half.1,
-                    received: half.2,
-                };
-                let input = Input::Book {
-                    listing: ListingKey::new(venue, condition),
-                    book: polymarket::snapshot(join(first), join(second)),
-                    streamed: true,
-                };
-                self.feed(at, input);
-            }
-            StreamEvent::Lost { key, reason } => {
-                let Some((condition, outcome)) = streams.tokens.get(&key) else {
-                    return;
-                };
-                if let Some(halves) = streams.halves.get_mut(condition) {
-                    halves[*outcome] = None;
-                }
-                let listing = ListingKey::new(venue, condition);
+    fn streamed(&mut self, input: Input) {
+        match &input {
+            Input::ShardDown { venue, .. } => match venue {
+                VenueId::Polymarket => self.health.polymarket_drops += 1,
+                VenueId::Predict => self.health.predict_drops += 1,
+                VenueId::Limitless => self.health.limitless_drops += 1,
+                _ => {}
+            },
+            Input::Doubt { listing, .. } => {
                 self.health.books_lost += 1;
-                self.feed(at, Input::Doubt { listing, reason });
-            }
-        }
-    }
-
-    fn predict_event(&mut self, streams: &Streams, event: StreamEvent<[Ladder; 2]>) {
-        let at = self.now();
-        let venue = VenueId::Predict;
-        match event {
-            StreamEvent::Up => self.health.predict_stream = StreamState::Live,
-            StreamEvent::Alive => self.feed(at, Input::StreamAlive { venue }),
-            StreamEvent::Down { reason } => {
-                self.health.predict_stream = StreamState::Down(reason.clone());
-                self.health.predict_drops += 1;
-                self.feed(at, Input::StreamDown { venue, reason });
-            }
-            StreamEvent::Book {
-                key,
-                book,
-                venue_time,
-                received,
-            } => {
-                if streams.markets.contains(&key) {
-                    let input = Input::Book {
-                        listing: ListingKey::new(venue, &key),
-                        book: BookSnapshot {
-                            asks: book,
-                            venue_time,
-                            received,
-                        },
-                        streamed: true,
-                    };
-                    self.feed(at, input);
+                // A refused subscription must not invalidate a sound REST snapshot.
+                if !self.engine.book(listing).is_some_and(|book| book.streamed) {
+                    return;
                 }
             }
-            StreamEvent::Lost { key, reason } => {
-                if streams.markets.contains(&key) {
-                    let listing = ListingKey::new(venue, &key);
-                    self.health.books_lost += 1;
-                    self.feed(at, Input::Doubt { listing, reason });
-                }
-            }
+            Input::Book { listing, .. } if self.expired.contains(listing) => return,
+            _ => {}
         }
+        self.feed(self.now(), input);
     }
 
-    /// Points the streams at the pairs now nearest to a profit. A listing that stops being
-    /// followed is invalidated, so its last streamed book is not mistaken for a current one;
-    /// the next sweep reads it again.
     fn retarget(&mut self, streams: &mut Streams) {
-        let mut tokens = HashMap::new();
-        let mut markets = HashSet::new();
-        // Only pairs whose other venue has a stream too: one streamed leg prices nothing.
-        let streamable = |pair: &&Pair| pair.b.venue == VenueId::Predict;
-        for pair in self.engine.hottest(streams.pairs, streamable) {
-            for (outcome, token) in pair.a.book_keys.iter().enumerate().take(2) {
-                tokens.insert(token.clone(), (pair.a.id.clone(), outcome));
-            }
-            markets.insert(pair.b.id.clone());
+        let options = &streams.options;
+        let supported = |pair: &&Pair| match pair.b.venue {
+            VenueId::Predict => options.predict_api_key.is_some(),
+            VenueId::Limitless => options.limitless_url.is_some(),
+            _ => false,
+        };
+        let pairs: Vec<_> = match options.pairs {
+            Some(n) => self.engine.hottest(n, supported),
+            None => self.engine.pairs().iter().filter(supported).collect(),
+        };
+        let mut pm = Targets::new();
+        let mut pf = Targets::new();
+        let mut lm = Targets::new();
+        let capacity = options.shard_size.clamp(1, 100) * MAX_SHARDS;
+        self.health.targeted_pairs = pairs.len().min(capacity);
+        let overflow = pairs.len().saturating_sub(capacity);
+        if overflow > 0 && overflow != self.health.overflow_pairs {
+            tracing::warn!("{overflow} pairs exceed the socket budget and will only be polled");
         }
-        let was: HashSet<&String> = streams.tokens.values().map(|(c, _)| c).collect();
-        let now: HashSet<&String> = tokens.values().map(|(c, _)| c).collect();
-        let mut dropped: Vec<ListingKey> = was
-            .difference(&now)
-            .map(|c| ListingKey::new(VenueId::Polymarket, c))
-            .collect();
-        dropped.extend(
-            streams
-                .markets
-                .difference(&markets)
-                .map(|m| ListingKey::new(VenueId::Predict, m)),
-        );
+        self.health.overflow_pairs = overflow;
+        for pair in pairs.into_iter().take(capacity) {
+            pm.insert(
+                pair.a.id.clone(),
+                pair.a.book_keys.iter().take(2).cloned().collect(),
+            );
+            let other = if pair.b.venue == VenueId::Predict {
+                &mut pf
+            } else {
+                &mut lm
+            };
+            other.insert(pair.b.id.clone(), vec![pair.b.id.clone()]);
+        }
+        let mut dropped = Vec::new();
+        streams.pm.plan(pm, &mut dropped);
+        streams.pf.plan(pf, &mut dropped);
+        streams.lm.plan(lm, &mut dropped);
         dropped.sort();
-        streams.polymarket.follow(tokens.keys().cloned());
-        streams.predict.follow(markets.iter().cloned());
-        streams
-            .halves
-            .retain(|condition, _| now.contains(condition));
-        streams.tokens = tokens;
-        streams.markets = markets;
-        let at = self.now();
         for listing in dropped {
-            let reason = "no longer followed by stream".to_string();
-            self.feed(at, Input::Invalidate { listing, reason });
+            if self.engine.book(&listing).is_some_and(|book| book.streamed) {
+                let reason = "no longer followed by stream".to_string();
+                self.feed(self.now(), Input::Invalidate { listing, reason });
+            }
         }
     }
 }
@@ -883,22 +876,7 @@ pub async fn watch(
         reports_tx,
     ));
 
-    let (polymarket_tx, mut polymarket_events) = mpsc::channel(1024);
-    let (predict_tx, mut predict_events) = mpsc::channel(1024);
-    let mut streams = options.streams.as_ref().map(|s| Streams {
-        pairs: s.pairs,
-        polymarket: polymarket_stream::spawn(&s.polymarket_url, polymarket_tx),
-        predict: predict_stream::spawn(&s.predict_url, &s.predict_api_key, predict_tx),
-        tokens: HashMap::new(),
-        markets: HashSet::new(),
-        halves: HashMap::new(),
-    });
-
-    let stream_state = match streams {
-        Some(_) => StreamState::Connecting,
-        None => StreamState::Off,
-    };
-    let stream_state_predict = stream_state.clone();
+    let mut streams = options.streams.clone().map(Streams::new);
     let capturing = capture.complete();
     let mut run = Run {
         engine: Engine::new(options.config.clone()),
@@ -911,15 +889,17 @@ pub async fn watch(
         expired: HashSet::new(),
         health: Health {
             funnel: found.funnel,
-            polymarket_stream: stream_state,
-            predict_stream: stream_state_predict,
             capture_complete: true,
             ..Health::default()
         },
         capturing,
     };
     run.install(pairs, &pairs_tx, None);
+    if let Some(s) = streams.as_mut() {
+        run.retarget(s);
+    }
     let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             report = reports.recv() => {
@@ -928,6 +908,7 @@ pub async fn watch(
                     Report::Registry { mut pairs, funnel, failed } => {
                         pairs.extend(run.kept(&failed, false));
                         run.install(pairs, &pairs_tx, Some(funnel));
+                        if let Some(s)=streams.as_mut(){run.retarget(s);}
                     }
                     Report::Windows { pairs: mut windows, failed } => {
                         windows.extend(run.kept(&failed, true));
@@ -947,6 +928,7 @@ pub async fn watch(
                                 .collect();
                             pairs.extend(windows);
                             run.install(pairs, &pairs_tx, None);
+                            if let Some(s)=streams.as_mut(){run.retarget(s);}
                         }
                     }
                     Report::Polled { generation, books } => {
@@ -960,7 +942,7 @@ pub async fn watch(
                         }
                     }
                     Report::SweepDone { sweep, pairs, took } => {
-                        if let Some(streams) = streams.as_mut() {
+                        if let Some(streams) = streams.as_mut().filter(|s|s.options.pairs.is_some()) {
                             run.retarget(streams);
                         }
                         run.recheck_unconfirmed();
@@ -982,15 +964,8 @@ pub async fn watch(
                     }
                 }
             }
-            Some(event) = polymarket_events.recv(), if streams.is_some() => {
-                if let Some(streams) = streams.as_mut() {
-                    run.polymarket_event(streams, event);
-                }
-            }
-            Some(event) = predict_events.recv(), if streams.is_some() => {
-                if let Some(streams) = streams.as_ref() {
-                    run.predict_event(streams, event);
-                }
+            input = Streams::next(&mut streams) => {
+                if let Some(input)=input? {run.streamed(input);}
             }
             Some(ended) = tasks.join_next() => {
                 // The background tasks run for as long as the watch does. One that ends has
@@ -1002,6 +977,7 @@ pub async fn watch(
                 return Err(VenueError::Invalid(format!("a background task stopped: {why}")));
             }
             _ = tick.tick() => {
+                if let Some(s)=streams.as_mut(){s.ramp(&mut run.health);}
                 run.expire_windows();
                 run.feed(run.now(), Input::Tick);
                 run.sink.refresh(&run.engine, run.now(), &run.health);

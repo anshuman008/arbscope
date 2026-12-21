@@ -12,7 +12,7 @@ sizes them against the real order books, and shows its evidence.
 It never places an order. There is no signing code and it takes no wallet keys.
 
 **Status: early.** Polymarket is compared with Predict.fun, Opinion, Limitless and World, as
-a one-shot scan and as a live watch (polling, plus streams for Predict.fun). See
+a one-shot scan and as a live watch (polling, plus streams for Polymarket, Predict.fun and Limitless). See
 [docs/DESIGN.md](docs/DESIGN.md).
 
 ## What it is careful about
@@ -116,13 +116,31 @@ long it lasted). `--log` appends every event and a health record each minute to 
 A gap is confirmed (`✓`) only after both venues' live order terms and both books have been
 read again since it opened, and it is still there.
 
-`watch` keeps itself current three ways:
+### Streaming coverage
 
-- every pair is polled, about once every 40 seconds with 7,000 pairs;
-- price-window pairs, which last minutes, are polled every few seconds, and new windows are
-  picked up as the old ones close;
-- the pairs nearest to a profit (100 by default, `--stream-pairs`) are followed over both
-  venues' WebSocket feeds and repriced on every book change.
+By default, `watch` streams both legs of the 100 Predict.fun pairs nearest to a gap.
+All pairs still receive REST sweeps. Short price windows get a separate poll every few
+seconds. The sweep time measures how long it takes to poll the catalog, not how quickly
+the engine reacts to a streamed update.
+
+```sh
+arbscope watch --stream-pairs all   # every eligible Predict.fun and Limitless pair
+arbscope watch --stream-pairs 500   # top 500 Predict.fun pairs
+arbscope watch --stream-pairs 0     # polling only
+```
+
+`all` starts from discovery, including pairs without a price yet. Limitless works without
+a key. Predict.fun needs `PREDICT_API_KEY`. Opinion and World stay on REST. Each connection
+carries up to 100 listings (two tokens per Polymarket listing). Lower
+`--stream-shard-size` if a venue refuses subscriptions. The watch starts one connection
+per venue per second and targets at most 128 times the shard size in pairs. Overflow
+continues on REST. For 8,000 distinct Predict.fun pairs at the default size, allow for
+80 sockets on each side and at least 80 seconds of ramp-up. Check your connection budget
+before enabling this mode.
+
+The terminal and web health views show connected versus planned sockets, targeted pairs,
+overflow, and books actually streamed at the last sweep. A connected socket can have missing
+books. Check coverage before relying on it. See [stream design](docs/STREAMING.md).
 
 A book that is not refreshed within `--max-age-s` of being observed stops being used, whether
 or not anything else arrives. When a stream misses one update for a book it asks for a fresh
@@ -132,7 +150,8 @@ the same terms; books it has not delivered again by then are dropped. Polling co
 whatever a stream does not.
 
 The pricing engine reads no clock and does no I/O, so `replay` of a capture reproduces the
-run's events exactly. Captures are large (about 30 MB a minute with every pair).
+run's events exactly. This build writes capture schema 5 and reads schemas 4 and 5.
+Broad streams can grow captures quickly. Monitor disk usage.
 
 ### Web view
 
@@ -170,7 +189,7 @@ in full at those limits, both markets settle the same way, and both collaterals 
 | Crate | Does |
 |---|---|
 | `arbscope-core` | fee models, order-book ladders, settlement compatibility, the sizing optimiser. Pure, no I/O. |
-| `arbscope-venues` | read-only adapters: Polymarket and Predict.fun (REST and WebSocket), Opinion, Limitless and World (REST) |
+| `arbscope-venues` | read-only adapters: Polymarket, Predict.fun and Limitless (REST and WebSocket), Opinion and World (REST) |
 | `arbscope-engine` | matching, the deterministic engine (book store, tracker), scan, watch, replay |
 | `arbscope` | the command-line tool |
 

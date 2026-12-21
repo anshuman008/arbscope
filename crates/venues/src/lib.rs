@@ -7,6 +7,7 @@
 pub mod de;
 pub mod http;
 pub mod limitless;
+pub mod limitless_stream;
 pub mod opinion;
 pub mod polymarket;
 pub mod polymarket_stream;

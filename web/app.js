@@ -170,6 +170,11 @@ function diagnostics() {
   stats('#health',[
     ['Polymarket stream',stream(h.polymarket_stream)],['Polymarket drops',num(h.polymarket_drops)],
     ['Predict.fun stream',stream(h.predict_stream)],['Predict.fun drops',num(h.predict_drops)],
+    ...(h.sockets ? [
+      ['Limitless stream',stream(h.limitless_stream)],['Limitless drops',num(h.limitless_drops)],
+      ['Targeted pairs',num(h.targeted_pairs)],['Over socket cap',num(h.overflow_pairs)],
+      ...h.sockets.map(([up,total],i)=>[['PM','PF','LM'][i]+' sockets up',up+' / '+total])
+    ] : []),
     ['Books lost',num(h.books_lost)],['Inputs applied',num(h.inputs)],
     ['Last sweep',s?'#'+s.sweep:'Pending'],['Duration',sweepTime(s)],
     ['Sweep pairs',num(s?.pairs)],['Revalidated',num(s?.revalidated)],
