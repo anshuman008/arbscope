@@ -22,7 +22,9 @@ use arbscope_venues::opinion::{self, Opinion};
 use arbscope_venues::polymarket::{self, Polymarket};
 use arbscope_venues::predict::{self, Predict};
 use arbscope_venues::world::{self, World};
-use arbscope_venues::{Listing, Terms, VenueId, polymarket_stream, predict_stream};
+use arbscope_venues::{
+    Listing, Terms, VenueId, limitless_stream, polymarket_stream, predict_stream,
+};
 use clap::{Args, Parser, Subcommand};
 use comfy_table::presets::UTF8_BORDERS_ONLY;
 use comfy_table::{Cell, CellAlignment, ContentArrangement, Table};
@@ -92,6 +94,8 @@ struct VenueArgs {
     polymarket_ws: String,
     #[arg(long, env = "ARBSCOPE_PREDICT_WS", default_value = predict_stream::WS_URL, global = true, hide = true)]
     predict_ws: String,
+    #[arg(long, env = "ARBSCOPE_LIMITLESS_WS", default_value = limitless_stream::WS_URL, global = true, hide = true)]
+    limitless_ws: String,
 }
 
 #[derive(Subcommand)]
@@ -115,6 +119,25 @@ enum Command {
     Doctor,
 }
 
+#[derive(Clone, Copy)]
+enum StreamCount {
+    All,
+    Top(usize),
+}
+
+impl std::str::FromStr for StreamCount {
+    type Err = &'static str;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "all" => Ok(Self::All),
+            _ => s
+                .parse()
+                .map(Self::Top)
+                .map_err(|_| "expected a non-negative count or all"),
+        }
+    }
+}
+
 #[derive(Args)]
 struct WatchArgs {
     #[command(flatten)]
@@ -134,9 +157,12 @@ struct WatchArgs {
     /// Rebuild the set of pairs this often.
     #[arg(long, default_value_t = 15)]
     rediscover_min: u64,
-    /// Follow this many pairs, those nearest to a profit, by live stream. 0 polls only.
-    #[arg(long, default_value_t = 100)]
-    stream_pairs: usize,
+    /// Stream the nearest N Predict.fun pairs, 0 for polling, or all for all supported pairs including Limitless.
+    #[arg(long, default_value = "100")]
+    stream_pairs: StreamCount,
+    /// Listings per WebSocket (1–100). Each Polymarket listing has two tokens.
+    #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u8).range(1..=100))]
+    stream_shard_size: u8,
     /// Print events as JSON lines.
     #[arg(long)]
     json: bool,
@@ -609,6 +635,29 @@ impl Sink for Timeline {
     }
 }
 
+fn stream_options(venues: &VenueArgs, args: &WatchArgs) -> Option<StreamOptions> {
+    let key = predict_key(venues);
+    let pairs = match args.stream_pairs {
+        StreamCount::Top(0) => return None,
+        StreamCount::Top(_) if key.is_none() => return None,
+        StreamCount::Top(n) => Some(n),
+        StreamCount::All => None,
+    };
+    let limitless_url =
+        (pairs.is_none() && !venues.no_limitless).then(|| venues.limitless_ws.clone());
+    if key.is_none() && limitless_url.is_none() {
+        return None;
+    }
+    Some(StreamOptions {
+        pairs,
+        shard_size: usize::from(args.stream_shard_size),
+        polymarket_url: venues.polymarket_ws.clone(),
+        predict_url: venues.predict_ws.clone(),
+        predict_api_key: key.map(str::to_owned),
+        limitless_url,
+    })
+}
+
 async fn watch_command(venues: &VenueArgs, args: WatchArgs) -> Result<()> {
     let scanner = scanner(venues)?;
     let options = WatchOptions {
@@ -622,15 +671,7 @@ async fn watch_command(venues: &VenueArgs, args: WatchArgs) -> Result<()> {
         },
         max_markets: args.discovery.max_markets,
         rediscover_every: Duration::from_secs(args.rediscover_min.max(1) * 60),
-        // Streams cover Polymarket × Predict.fun pairs, so they need Predict.fun's key.
-        streams: predict_key(venues)
-            .filter(|_| args.stream_pairs > 0)
-            .map(|key| StreamOptions {
-                pairs: args.stream_pairs,
-                polymarket_url: venues.polymarket_ws.clone(),
-                predict_url: venues.predict_ws.clone(),
-                predict_api_key: key.to_string(),
-            }),
+        streams: stream_options(venues, &args),
     };
     let scanner = Arc::new(scanner);
     let mut capture = match &args.capture {
@@ -792,9 +833,9 @@ fn replay(path: &Path, json: bool) -> Result<()> {
     }
     let header: CaptureHeader =
         serde_json::from_slice(&line).context("the first line is not a capture header")?;
-    if header.schema != CAPTURE_SCHEMA {
+    if !matches!(header.schema, 4 | CAPTURE_SCHEMA) {
         bail!(
-            "capture schema {} is not supported (this build reads {CAPTURE_SCHEMA})",
+            "capture schema {} is not supported (this build reads 4 and {CAPTURE_SCHEMA})",
             header.schema
         );
     }
@@ -1276,7 +1317,46 @@ async fn doctor(venues: &VenueArgs) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::clean;
+    use super::{Cli, Command, clean, stream_options};
+    use clap::Parser;
+
+    #[test]
+    fn streaming_modes_respect_opt_out_and_available_venues() {
+        fn options(args: &[&str], predict: bool) -> Option<super::StreamOptions> {
+            let mut cli = Cli::try_parse_from(
+                ["arbscope", "watch"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+            .unwrap();
+            cli.venues.predict_api_key = predict.then(|| "example".to_string());
+            cli.venues.no_limitless = args.contains(&"--no-limitless");
+            let Command::Watch(watch) = cli.command else {
+                unreachable!()
+            };
+            stream_options(&cli.venues, &watch)
+        }
+        assert!(options(&[], false).is_none());
+        let default = options(&[], true).unwrap();
+        assert_eq!(default.pairs, Some(100));
+        assert!(default.limitless_url.is_none());
+        assert!(options(&["--stream-pairs", "0"], true).is_none());
+        assert!(options(&["--stream-pairs", "all", "--no-limitless"], false).is_none());
+        let all = options(
+            &["--stream-pairs", "all", "--stream-shard-size", "50"],
+            false,
+        )
+        .unwrap();
+        assert_eq!(all.pairs, None);
+        assert_eq!(all.shard_size, 50);
+        assert!(all.limitless_url.is_some());
+        assert!(all.predict_api_key.is_none());
+        for invalid in ["0", "101"] {
+            assert!(
+                Cli::try_parse_from(["arbscope", "watch", "--stream-shard-size", invalid]).is_err()
+            );
+        }
+    }
 
     #[test]
     fn venue_text_cannot_carry_terminal_escapes_or_direction_overrides() {

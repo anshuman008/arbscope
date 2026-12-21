@@ -26,7 +26,10 @@ leaves no room for a second tool on the same key.
 
 The stream sends a heartbeat every 15 seconds that must be echoed, requires
 `permessage-deflate`, and limits subscriptions per connection (the number is not published).
-arbscope follows 100 markets by default.
+arbscope follows 100 markets by default. Larger selections use multiple sockets.
+The [subscribe specification](https://dev.predict.fun/websocket/requests/subscribe)
+describes per-connection rejections. A refused topic stays on REST until a new
+subscription succeeds. Acknowledgement alone never installs a book.
 
 ## How pairs are found
 

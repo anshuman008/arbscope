@@ -431,8 +431,9 @@ impl Market {
     }
 }
 
+/// The yes token's book, as the REST endpoint and the stream both send it.
 #[derive(Debug, Deserialize)]
-struct RawBook {
+pub(crate) struct RawBook {
     #[serde(default)]
     asks: Vec<RawLevel>,
     #[serde(default)]
@@ -447,7 +448,7 @@ struct RawLevel {
 }
 
 impl RawBook {
-    fn snapshot(self, received: Timestamp) -> Result<BookSnapshot, VenueError> {
+    pub(crate) fn snapshot(self, received: Timestamp) -> Result<BookSnapshot, VenueError> {
         let unit = Decimal::from(10u64.pow(DECIMALS));
         let levels = |raw: Vec<RawLevel>| -> Vec<Level> {
             raw.into_iter()

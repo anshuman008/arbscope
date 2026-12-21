@@ -490,6 +490,7 @@ fn header_line(model: &Model) -> Line<'static> {
     for venue in &model.venues {
         spans.push(match venue {
             VenueId::Predict => stream("PF", &model.health.predict_stream),
+            VenueId::Limitless => stream("LM", &model.health.limitless_stream),
             other => Span::styled(format!("◐ {} poll  ", other.short()), WARN),
         });
     }
@@ -713,6 +714,18 @@ fn health(frame: &mut Frame, area: Rect, model: &Model) {
         "Predict.fun stream",
         stream(&h.predict_stream, h.predict_drops),
     );
+    labelled(
+        "Limitless stream",
+        stream(&h.limitless_stream, h.limitless_drops),
+    );
+    let [(pm, pmt), (pf, pft), (lm, lmt)] = h.sockets;
+    lines.push(Line::from(format!(
+        "Sockets live/planned   PM {pm}/{pmt}  PF {pf}/{pft}  LM {lm}/{lmt}"
+    )));
+    lines.push(Line::from(format!(
+        "Pairs targeted         {} ({} over cap)",
+        h.targeted_pairs, h.overflow_pairs
+    )));
     lines.push(Line::from(format!(
         "Streamed books re-read {} (sequence gaps, refused subscriptions)",
         h.books_lost

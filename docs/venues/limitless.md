@@ -10,13 +10,42 @@ migration guide) and the Terms of Service on limitless.exchange (updated 2026-09
 | Open markets | `api.limitless.exchange/markets/active?tradeType=clob\|group` | none |
 | One market | `api.limitless.exchange/markets/{slug}` | none |
 | Order book | `api.limitless.exchange/markets/{slug}/orderbook` | none |
+| Order book stream (optional) | `wss://ws.limitless.exchange`, Socket.IO namespace `/markets` | none |
 
-Market data is public. arbscope sends no key and no wallet address. There is no stream
-adapter yet: Limitless pairs are polled.
+Market data is public. arbscope sends no key and no wallet address.
 
 The order book is published for the YES token, with sizes in raw units (a million to the
 share). arbscope derives NO asks from YES bids (a bid at `p` for `q` shares is an ask for NO
 at `1 − p` for `q`).
+
+## Stream
+
+Reviewed 2026-12-22 against the WebSocket pages of the docs and a keyless connection.
+
+The stream is Socket.IO (Engine.IO 4, WebSocket transport only). One
+`subscribe_market_prices` event names every market wanted by slug, the same slug the REST
+endpoints take. It replaces the subscription before it, and there is no unsubscribe: to
+change the set arbscope sends the whole new set, and to leave it disconnects. The server
+answers each subscription with a full book for every market named, then sends the whole
+book again (`orderbookUpdate`) after each change, in the REST book's shape. Nothing is
+patched locally.
+
+- The acknowledgement echoes every slug asked for, known or not. A market that gets no
+  book within 30 seconds of being asked for is given up, as is one whose book cannot be
+  read.
+- `version` restarts when the venue's publisher changes, and a book read from its database
+  carries 0. Books are ordered by the venue's `timestamp`, then `version`; an older one
+  never replaces a newer one, and one more than ten seconds older ends the connection so
+  every book is read afresh.
+- The server pings every 25 seconds and arbscope answers. Forty seconds without a frame,
+  an `exception` event, or a close ends the connection; every book it delivered is void
+  until the next one's snapshots arrive. A rejected subscription (`error`) voids every
+  market asked for.
+- The venue closes every connection 24 hours after it opens. arbscope reconnects and
+  subscribes again.
+- No limit on markets per subscription, connections or subscription rate is published.
+  The server refuses frames over a megabyte, which bounds one subscription at roughly
+  twenty thousand slugs; arbscope refuses to send a larger one.
 
 ## Limits
 
