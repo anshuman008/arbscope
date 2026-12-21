@@ -21,6 +21,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::latency::Latency;
 use crate::pool::{Pool, Targets};
 use arbscope_core::model::Ladder;
 use arbscope_core::terms::MarketTerms;
@@ -107,6 +108,10 @@ pub enum StreamState {
 /// How the run itself is doing, as opposed to what it found.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Health {
+    /// Adapter timestamp to dequeue, in the same venue order as sockets.
+    pub stream_queue: [Latency; 3],
+    /// Monotonic engine apply time on streamed books only.
+    pub stream_apply: Latency,
     /// Where every market went at the last discovery.
     pub funnel: Funnel,
     pub polymarket_stream: StreamState,
@@ -589,6 +594,11 @@ impl Streams {
         health.polymarket_stream = pm;
         health.predict_stream = pf;
         health.limitless_stream = lm;
+        health.stream_queue = [
+            self.pm.latency.clone(),
+            self.pf.latency.clone(),
+            self.lm.latency.clone(),
+        ];
         health.sockets = [(a, b), (c, d), (e, f)];
     }
     async fn next(streams: &mut Option<Self>) -> Result<Option<Input>, VenueError> {
@@ -629,7 +639,13 @@ impl Run<'_> {
         self.capture.record(&stamped);
         self.health.inputs += 1;
         self.health.capture_complete = !self.capturing || self.capture.complete();
+        let start = matches!(&stamped.input, Input::Book { streamed: true, .. }).then(Instant::now);
         let events = self.engine.apply(at, stamped.input);
+        if let Some(start) = start {
+            self.health
+                .stream_apply
+                .record(i128::from(start.elapsed().as_nanos() as u64));
+        }
         for event in &events {
             if let Event::Opened { track, .. } = event
                 && let Some(pair) = self.engine.pair_of(track)

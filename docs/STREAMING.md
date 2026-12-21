@@ -36,11 +36,18 @@ books are ignored. A book queued for over two seconds puts the listing in doubt.
 The consumer discards its stale half. A failed subscription cannot invalidate a
 healthy REST-only book.
 
-Heartbeats and disconnects carry sorted listing IDs into the engine. Only those streamed
-books get a deadline extension or enter reconnect grace. Grace cannot open or confirm
-a result. A heartbeat cannot restore a doubtful book. The next valid snapshot can.
-The expiry heap periodically compacts superseded deadlines. The new inputs are recorded
-in schema 5. Replay still accepts schema 4 with venue-wide events.
+A live socket can have a silent subscription. A heartbeat no longer extends any
+listing's age budget in watch. Each listing needs a book update or an accepted
+REST observation within `--max-age-s` (default 90). Quiet books can expire if
+polling falls behind. A disconnect puts only the affected listings into reconnect
+grace. Grace cannot open or confirm a result. Replay preserves the old heartbeat
+semantics for existing schema 4 and 5 captures.
+
+Watch checks each complementary direction independently before sizing. If either
+ladder is empty or the two cheapest asks already cost at least one dollar, there
+is no positive margin under the supported non-negative fee models. All other
+directions still use full decimal depth, fees, increments and capital limits.
+Revisit this bound before introducing rebates or payouts above one dollar.
 
 ## Measuring a run
 
@@ -50,3 +57,27 @@ sweep duration, CPU, memory and capture growth. Test a quiet period and a busy o
 The planner test covers 8,000 synthetic listings. It does not measure network latency,
 venue acceptance, or sustained throughput. No speed or fill guarantee follows from
 the subscription count.
+
+
+## Reading latency
+
+The state file and health log contain cumulative fixed-size histograms summarized
+in microseconds. Percentiles are inclusive upper bounds in powers of two. Maxima
+round up to a microsecond. Empty series have null percentiles. For a controlled
+comparison use separate processes with the same settings and build profile.
+
+- `health.stream_queue` follows the socket order (Polymarket, Predict.fun,
+  Limitless). The clock starts at the adapter's local book timestamp and ends
+  when the pool handles the update, before combining outcome halves. It includes
+  delayed updates rejected by the two-second guard. Negative wall-clock deltas
+  count as clock errors and are excluded. This omits network transit, time in
+  kernel buffers, and any parsing before the timestamp.
+- `health.stream_apply` times the engine's handling of each complete streamed
+  book with a monotonic clock. It includes expiry work and repricing. It excludes
+  capture, output, REST confirmation, order submission and venue matching.
+
+Do not sum percentiles across populations. These measurements do not establish
+end-to-end trading latency. For a deterministic sizing comparison run
+`cargo test --release -p arbscope-engine watch_sizing_benchmark -- --ignored --nocapture`.
+It alternates both implementations on identical 40- and 20-level synthetic books
+with a positive raw spread on one direction in 5% of cases.

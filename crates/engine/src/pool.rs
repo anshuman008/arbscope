@@ -11,6 +11,7 @@ use jiff::Timestamp;
 use tokio::sync::mpsc;
 
 use crate::engine::Input;
+use crate::latency::Latency;
 use crate::store::ListingKey;
 use crate::watch::StreamState;
 
@@ -95,16 +96,25 @@ impl<B> Default for Shard<B> {
 }
 
 impl<B: Assemble> Shard<B> {
+    #[cfg(test)]
     fn apply(&mut self, venue: VenueId, event: StreamEvent<B>) -> Option<Input> {
+        self.apply_timed(venue, event, &mut Latency::default())
+    }
+
+    fn apply_timed(
+        &mut self,
+        venue: VenueId,
+        event: StreamEvent<B>,
+        latency: &mut Latency,
+    ) -> Option<Input> {
         match event {
             StreamEvent::Up => {
                 self.state = StreamState::Live;
                 None
             }
-            StreamEvent::Alive => Some(Input::ShardAlive {
-                venue,
-                listings: self.listings.keys().cloned().collect(),
-            }),
+            // A transport heartbeat proves nothing about a silent subscription.
+            // Only per-listing observations renew the live watch's age budget.
+            StreamEvent::Alive => None,
             StreamEvent::Down { reason } => {
                 self.state = StreamState::Down(reason.clone());
                 for listing in self.listings.values_mut() {
@@ -138,7 +148,9 @@ impl<B: Assemble> Shard<B> {
                 let listing = ListingKey::new(venue, &route.id);
                 let halves = &mut self.listings.get_mut(&route.id)?.halves;
                 // A queue burst cannot turn a delayed update into a new observation.
-                if Timestamp::now().duration_since(received).as_millis() > 2_000 {
+                let age = Timestamp::now().duration_since(received);
+                latency.record(age.as_nanos());
+                if age.as_millis() > 2_000 {
                     halves[route.index] = None;
                     return Some(Input::Doubt {
                         listing,
@@ -161,6 +173,7 @@ pub(crate) struct Pool<B> {
     size: usize,
     shards: Vec<Shard<B>>,
     cursor: usize,
+    pub(crate) latency: Latency,
     start: Start<B>,
 }
 
@@ -175,6 +188,7 @@ impl<B: Assemble> Pool<B> {
             size: size.clamp(1, 100),
             shards: Vec::new(),
             cursor: 0,
+            latency: Latency::default(),
             start: Box::new(start),
         }
     }
@@ -278,7 +292,7 @@ impl<B: Assemble> Pool<B> {
                 if let Poll::Ready(event) = rx.poll_recv(cx) {
                     self.cursor = (i + 1) % len;
                     return Poll::Ready(match event {
-                        Some(event) => Ok(shard.apply(self.venue, event)),
+                        Some(event) => Ok(shard.apply_timed(self.venue, event, &mut self.latency)),
                         None => Err(VenueError::Invalid(format!(
                             "{} stream worker ended",
                             self.venue.name()
@@ -358,9 +372,7 @@ mod tests {
             pool.shards[1].apply(PM, book("no1")),
             Some(Input::Book { .. })
         ));
-        assert!(
-            matches!(pool.shards[1].apply(PM,StreamEvent::Alive),Some(Input::ShardAlive{listings,..}) if listings==["m00001"])
-        );
+        assert!(pool.shards[1].apply(PM, StreamEvent::Alive).is_none());
     }
 
     #[test]
@@ -383,5 +395,29 @@ mod tests {
             pool.shards[0].apply(PM, book("yes0")),
             Some(Input::Book { .. })
         ));
+    }
+
+    #[test]
+    fn heartbeats_do_not_keep_a_silent_subscription_live() {
+        use crate::store::BookStore;
+        let mut pool = Pool::<Ladder>::new(PM, 1, |_| unreachable!());
+        pool.plan(targets(0..1), &mut vec![]);
+        let shard = &mut pool.shards[0];
+        let mut store = BookStore::new(100);
+        shard.apply(PM, book("yes0"));
+        let Some(Input::Book {
+            listing,
+            book,
+            streamed,
+        }) = shard.apply(PM, book("no0"))
+        else {
+            panic!("missing book")
+        };
+        store.install(listing.clone(), book, streamed, 0);
+        for _ in 0..3 {
+            assert!(shard.apply(PM, StreamEvent::Alive).is_none());
+        }
+        store.expire(100);
+        assert!(store.live(&listing).is_none());
     }
 }

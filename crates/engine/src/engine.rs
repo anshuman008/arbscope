@@ -17,7 +17,7 @@ use arbscope_venues::{BookSnapshot, VenueId};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::evaluate::evaluate;
+use crate::evaluate::watch_outcomes;
 use crate::matcher::{Flag, Pair, Policy};
 use crate::store::{BookStore, ListingKey, LiveBook, Millis};
 
@@ -508,7 +508,7 @@ impl Engine {
             max_capital: self.config.max_capital,
             set_increment: None,
         };
-        let quotes = evaluate(pair, &live_a.book, &live_b.book, limits);
+        let quotes = watch_outcomes(pair, &live_a.book, &live_b.book, limits);
         let (seen_a, seen_b) = (live_a.observations, live_b.observations);
         let terms_read = |key| self.terms_read.get(key).copied().unwrap_or_default();
         let (terms_a, terms_b) = (terms_read(&key_a), terms_read(&key_b));
@@ -516,8 +516,10 @@ impl Engine {
             self.gaps[index] = gap;
         }
         for (id, quote) in ids.into_iter().zip(quotes) {
-            let sizing = match quote.outcome {
-                Outcome::Opportunity(sizing) if sizing.profit >= self.config.min_profit => sizing,
+            let sizing = match quote {
+                Some(Outcome::Opportunity(sizing)) if sizing.profit >= self.config.min_profit => {
+                    sizing
+                }
                 _ => {
                     self.close(id, "no longer profitable", now, events);
                     continue;

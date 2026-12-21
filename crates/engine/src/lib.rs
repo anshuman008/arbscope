@@ -4,6 +4,7 @@
 
 pub mod engine;
 pub mod evaluate;
+pub mod latency;
 pub mod log;
 pub mod matcher;
 mod pool;

@@ -20,8 +20,40 @@ pub fn evaluate(
     pair: &Pair,
     book_a: &BookSnapshot,
     book_b: &BookSnapshot,
-    mut limits: Limits,
+    limits: Limits,
 ) -> [Quote; 2] {
+    directions(pair, book_a, book_b, limits, sizing::optimise).map(|(buy_a, buy_b, outcome)| {
+        Quote {
+            buy_a,
+            buy_b,
+            outcome,
+        }
+    })
+}
+
+/// Watch only needs profitable outcomes. Even before non-negative fees, a complete
+/// set cannot earn anything if the two cheapest complementary asks cost a dollar.
+/// Deeper asks only cost more. Keep full diagnostic sizing for public evaluate().
+pub(crate) fn watch_outcomes(
+    pair: &Pair,
+    book_a: &BookSnapshot,
+    book_b: &BookSnapshot,
+    limits: Limits,
+) -> [Option<Outcome>; 2] {
+    directions(pair, book_a, book_b, limits, |a, b, limits| {
+        let cost = a.asks.best()?.price + b.asks.best()?.price;
+        (cost < rust_decimal::Decimal::ONE).then(|| sizing::optimise(a, b, limits))
+    })
+    .map(|(_, _, outcome)| outcome)
+}
+
+fn directions<T>(
+    pair: &Pair,
+    book_a: &BookSnapshot,
+    book_b: &BookSnapshot,
+    mut limits: Limits,
+    price: impl Fn(Leg<'_>, Leg<'_>, Limits) -> T,
+) -> [(usize, usize, T); 2] {
     // A venue that trades whole contracts cannot fill a fraction of a set.
     if limits.set_increment.is_none() {
         limits.set_increment = [pair.a.venue, pair.b.venue]
@@ -30,16 +62,12 @@ pub fn evaluate(
     }
     [0, 1].map(|buy_a| {
         let buy_b = pair.complement_on_b(buy_a);
-        let outcome = sizing::optimise(
+        let outcome = price(
             leg(book_a, buy_a, &pair.terms_a),
             leg(book_b, buy_b, &pair.terms_b),
             limits,
         );
-        Quote {
-            buy_a,
-            buy_b,
-            outcome,
-        }
+        (buy_a, buy_b, outcome)
     })
 }
 
@@ -132,5 +160,77 @@ mod tests {
         };
         assert_eq!(sizing.sets, dec!(13));
         assert_eq!(sizing.profit, dec!(1.30));
+    }
+
+    #[test]
+    fn watch_screen_preserves_full_sizing_opportunities() {
+        let rules = "Resolves Yes if it happens.";
+        let a = listing(VenueId::Polymarket, ["Yes", "No"], rules);
+        for labels in [["Yes", "No"], ["No", "Yes"]] {
+            let b = listing(VenueId::Predict, labels, rules);
+            let pair = pair(&a, &b, Policy::default()).unwrap();
+            for cents in 1..99 {
+                let ask = Decimal::new(cents, 2);
+                let x = book(&[(ask, dec!(10)), (dec!(0.99), dec!(40))], &[]);
+                let y = book(&[(dec!(0.4), dec!(10))], &[(dec!(0.6), dec!(10))]);
+                let full = evaluate(&pair, &x, &y, Limits::default());
+                let fast = watch_outcomes(&pair, &x, &y, Limits::default());
+                assert!(fast[1].is_none());
+                assert_eq!(
+                    fast[0].is_some(),
+                    ask + y.asks[full[0].buy_b].best().unwrap().price < Decimal::ONE
+                );
+                for (q, o) in full.into_iter().zip(fast) {
+                    if let Some(o) = o {
+                        assert_eq!(o, q.outcome);
+                    } else {
+                        assert!(!matches!(q.outcome, Outcome::Opportunity(_)));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Compare on identical books. Timings depend on hardware and are never CI thresholds.
+    #[test]
+    #[ignore = "manual release benchmark"]
+    fn watch_sizing_benchmark() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let rules = "Resolves Yes if it happens.";
+        let a = listing(VenueId::Polymarket, ["Yes", "No"], rules);
+        let b = listing(VenueId::Predict, ["Yes", "No"], rules);
+        let pair = pair(&a, &b, Policy::default()).unwrap();
+        let levels = |start: i64, count: i64| {
+            (0..count)
+                .map(|i| (Decimal::new(start + i, 3), Decimal::from(i + 1)))
+                .collect::<Vec<_>>()
+        };
+        let x = book(&levels(450, 40), &levels(570, 40));
+        let books = [
+            book(&levels(440, 20), &levels(560, 20)),
+            book(&levels(440, 20), &levels(540, 20)),
+        ];
+        for pass in 0..6 {
+            for fast in [pass % 2 == 0, pass % 2 != 0] {
+                let start = Instant::now();
+                let mut count = 0;
+                for i in 0..2000 {
+                    let y = black_box(&books[usize::from(i % 20 == 0)]);
+                    let outcomes = if fast {
+                        watch_outcomes(&pair, &x, y, Limits::default())
+                    } else {
+                        evaluate(&pair, &x, y, Limits::default()).map(|q| Some(q.outcome))
+                    };
+                    count += black_box(outcomes)
+                        .iter()
+                        .filter(|o| matches!(o, Some(Outcome::Opportunity(_))))
+                        .count();
+                }
+                let elapsed = start.elapsed();
+                assert_eq!(count, 100);
+                println!("fast={fast} elapsed={elapsed:?}");
+            }
+        }
     }
 }
