@@ -9,9 +9,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
 use arbscope_core::settlement::Coupling;
@@ -174,60 +172,92 @@ struct Document<'a> {
     health: &'a Health,
 }
 
-/// Replaces the state file from a thread of its own. It holds at most one document that is
-/// waiting to be written; one that arrives while the disk is still busy is skipped, since a
-/// newer one follows within a second.
+#[derive(Default)]
+struct Pending {
+    document: Option<Vec<u8>>,
+    closed: bool,
+    failed: bool,
+}
+
+#[derive(Default)]
+struct Mailbox {
+    pending: Mutex<Pending>,
+    ready: Condvar,
+}
+
+/// One background write at a time, with one replaceable pending snapshot.
 struct Writer {
-    documents: Option<SyncSender<Vec<u8>>>,
-    failed: Arc<AtomicBool>,
+    mailbox: Arc<Mailbox>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Writer {
     fn start(path: PathBuf) -> std::io::Result<Self> {
-        let (documents, waiting) = sync_channel::<Vec<u8>>(1);
-        let failed = Arc::new(AtomicBool::new(false));
+        Self::start_with(path, replace)
+    }
+
+    fn start_with(
+        path: PathBuf,
+        write_file: impl Fn(&Path, &[u8]) -> std::io::Result<()> + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let mailbox = Arc::new(Mailbox::default());
+        let worker = Arc::clone(&mailbox);
         let thread = std::thread::Builder::new()
             .name("state-file".into())
-            .spawn({
-                let failed = Arc::clone(&failed);
-                move || {
-                    for document in waiting {
-                        if let Err(e) = replace(&path, &document) {
-                            tracing::error!(
-                                "state file {} could not be written, publishing stopped: {e}",
-                                path.display()
-                            );
-                            failed.store(true, Ordering::Relaxed);
+            .spawn(move || {
+                loop {
+                    let document = {
+                        let pending = worker.pending.lock().unwrap();
+                        let mut pending = worker
+                            .ready
+                            .wait_while(pending, |p| p.document.is_none() && !p.closed)
+                            .unwrap();
+                        let Some(document) = pending.document.take() else {
                             return;
-                        }
+                        };
+                        document
+                    };
+                    if let Err(e) = write_file(&path, &document) {
+                        let discarded = {
+                            let mut pending = worker.pending.lock().unwrap();
+                            pending.failed = true;
+                            pending.document.take()
+                        };
+                        drop(discarded);
+                        tracing::error!(
+                            "state file {} could not be written, publishing stopped: {e}",
+                            path.display()
+                        );
+                        return;
                     }
                 }
             })?;
         Ok(Self {
-            documents: Some(documents),
-            failed,
+            mailbox,
             thread: Some(thread),
         })
     }
 
-    /// Hands over a document. `false` once writing has failed, after which nothing more is
-    /// written.
+    /// Replaces the pending snapshot. Returns false when the writer has failed.
     fn write(&self, document: Vec<u8>) -> bool {
-        if self.failed.load(Ordering::Relaxed) {
-            return false;
-        }
-        match self.documents.as_ref().map(|d| d.try_send(document)) {
-            Some(Ok(()) | Err(TrySendError::Full(_))) => true,
-            Some(Err(TrySendError::Disconnected(_))) | None => false,
-        }
+        let replaced = {
+            let mut pending = self.mailbox.pending.lock().unwrap();
+            if pending.failed {
+                return false;
+            }
+            pending.document.replace(document)
+        };
+        self.mailbox.ready.notify_one();
+        drop(replaced);
+        true
     }
 }
 
 impl Drop for Writer {
-    /// Waits for the document already handed over, so the file ends on the last state.
+    /// On graceful shutdown, let the in-flight write and latest pending write finish.
     fn drop(&mut self) {
-        self.documents = None;
+        self.mailbox.pending.lock().unwrap().closed = true;
+        self.mailbox.ready.notify_one();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -637,6 +667,40 @@ mod tests {
         assert!(writer.write(br#"{"n":1}"#.to_vec()));
         drop(writer);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"n":1}"#);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_busy_writer_drains_only_the_latest_pending_snapshot() {
+        let dir = std::env::temp_dir().join(format!("arbscope-busy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let (started, writing) = std::sync::mpsc::channel();
+        let (resume, resume_write) = std::sync::mpsc::channel();
+        let (written, writes) = std::sync::mpsc::channel();
+        let writer = Writer::start_with(path.clone(), move |path, document| {
+            if document == b"1" {
+                started.send(()).unwrap();
+                resume_write.recv().unwrap();
+            }
+            replace(path, document)?;
+            written.send(document.to_vec()).unwrap();
+            Ok(())
+        })
+        .unwrap();
+
+        let first = writer.write(b"1".to_vec());
+        let busy = writing
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .is_ok();
+        let second = writer.write(b"2".to_vec());
+        let third = writer.write(b"3".to_vec());
+        let _ = resume.send(());
+        drop(writer);
+
+        assert!(first && busy && second && third);
+        assert_eq!(writes.into_iter().collect::<Vec<_>>(), [b"1", b"3"]);
+        assert_eq!(std::fs::read(&path).unwrap(), b"3");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
