@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
 use arbscope_core::settlement::Coupling;
 use arbscope_engine::engine::{CAPTURE_SCHEMA, CaptureHeader, Config, Engine, Event, Stamped};
 use arbscope_engine::log::EventLog;
@@ -258,31 +257,417 @@ struct PairsArgs {
     json: bool,
 }
 
+// Minimal replacements for anyhow, dotenvy and tracing-subscriber: the handful of
+// behaviours this binary uses, without the dependency weight.
+
+struct Failure(String);
+
+impl std::fmt::Debug for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Failure {}
+
+type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::Result<T, E>;
+
+trait Context<T> {
+    fn context<C: std::fmt::Display>(self, context: C) -> Result<T>;
+    fn with_context<F, C>(self, f: F) -> Result<T>
+    where
+        F: FnOnce() -> C,
+        C: std::fmt::Display;
+}
+
+impl<T, E> Context<T> for std::result::Result<T, E>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    fn context<C: std::fmt::Display>(self, context: C) -> Result<T> {
+        self.map_err(|e| {
+            Box::new(Failure(format!("{context}: {e}"))) as Box<dyn std::error::Error + Send + Sync>
+        })
+    }
+
+    fn with_context<F, C>(self, f: F) -> Result<T>
+    where
+        F: FnOnce() -> C,
+        C: std::fmt::Display,
+    {
+        self.map_err(|e| {
+            Box::new(Failure(format!("{}: {e}", f()))) as Box<dyn std::error::Error + Send + Sync>
+        })
+    }
+}
+
+impl<T> Context<T> for Option<T> {
+    fn context<C: std::fmt::Display>(self, context: C) -> Result<T> {
+        self.ok_or_else(move || {
+            Box::new(Failure(context.to_string())) as Box<dyn std::error::Error + Send + Sync>
+        })
+    }
+
+    fn with_context<F, C>(self, f: F) -> Result<T>
+    where
+        F: FnOnce() -> C,
+        C: std::fmt::Display,
+    {
+        self.ok_or_else(move || {
+            Box::new(Failure(f().to_string())) as Box<dyn std::error::Error + Send + Sync>
+        })
+    }
+}
+
+macro_rules! bail {
+    ($($arg:tt)*) => {
+        return Err(Box::new(Failure(format!($($arg)*))))
+    };
+}
+
+type DotEnv = std::collections::HashMap<String, String>;
+
+/// Reads the nearest `.env` searching upward from the working directory. A missing file is
+/// an empty map; a malformed one reports only a fixed reason, never line contents (a line
+/// may hold a key). Variables are merged into the parsed CLI in [`apply_dotenv`] rather
+/// than set in the process environment.
+fn load_dotenv() -> std::result::Result<DotEnv, &'static str> {
+    let mut dir = std::env::current_dir().map_err(|_| "it could not be read")?;
+    loop {
+        let candidate = dir.join(".env");
+        if candidate.is_file() {
+            let text = std::fs::read_to_string(&candidate).map_err(|_| "it could not be read")?;
+            return parse_dotenv(&text);
+        }
+        if !dir.pop() {
+            return Ok(DotEnv::new());
+        }
+    }
+}
+
+fn parse_dotenv(text: &str) -> std::result::Result<DotEnv, &'static str> {
+    let mut out = DotEnv::new();
+    for raw in text.trim_start_matches('\u{feff}').lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line).trim_start();
+        let Some((key, value)) = line.split_once('=') else {
+            return Err("a line is not KEY=value");
+        };
+        let key = key.trim();
+        let valid = !key.is_empty()
+            && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !key.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if !valid {
+            return Err("a line is not KEY=value");
+        }
+        let value = value.trim();
+        let value = if let Some(rest) = value.strip_prefix('"') {
+            let mut parsed = String::new();
+            let mut chars = rest.chars();
+            let mut closed = false;
+            while let Some(c) = chars.next() {
+                match c {
+                    '"' => {
+                        closed = true;
+                        break;
+                    }
+                    '\\' => match chars.next() {
+                        Some('n') => parsed.push('\n'),
+                        Some('r') => parsed.push('\r'),
+                        Some('t') => parsed.push('\t'),
+                        Some(other) => parsed.push(other),
+                        None => return Err("it could not be parsed"),
+                    },
+                    other => parsed.push(other),
+                }
+            }
+            if !closed {
+                return Err("it could not be parsed");
+            }
+            parsed
+        } else if let Some(rest) = value.strip_prefix('\'') {
+            match rest.find('\'') {
+                Some(end) => rest[..end].to_string(),
+                None => return Err("it could not be parsed"),
+            }
+        } else {
+            let end = value.find(" #").unwrap_or(value.len());
+            value[..end].trim_end().to_string()
+        };
+        out.insert(key.to_string(), value);
+    }
+    Ok(out)
+}
+
+/// Fills CLI fields clap would have taken from the environment, from the `.env` map.
+/// Process environment (already applied by clap) always wins; command-line values win
+/// over both. Setting values in the process environment is not possible here:
+/// `std::env::set_var` is unsafe in edition 2024 and this workspace forbids unsafe code.
+fn apply_dotenv(cli: &mut Cli, dotenv: &DotEnv) {
+    let from_file = |key: &str| {
+        dotenv
+            .get(key)
+            .filter(|_| std::env::var_os(key).is_none())
+            .cloned()
+    };
+    if cli.venues.predict_api_key.is_none() {
+        cli.venues.predict_api_key = from_file("PREDICT_API_KEY");
+    }
+    if cli.venues.opinion_api_key.is_none() {
+        cli.venues.opinion_api_key = from_file("OPINION_API_KEY");
+    }
+    if cli.venues.world_api_key.is_none() {
+        cli.venues.world_api_key = from_file("WORLD_API_KEY");
+    }
+    let adopt_bool = |slot: &mut bool, key: &str| {
+        if let Some(value) = from_file(key) {
+            *slot = parse_dotenv_bool(&value).unwrap_or(*slot);
+        }
+    };
+    adopt_bool(&mut cli.venues.no_opinion, "ARBSCOPE_NO_OPINION");
+    adopt_bool(&mut cli.venues.no_limitless, "ARBSCOPE_NO_LIMITLESS");
+    adopt_bool(&mut cli.venues.no_world, "ARBSCOPE_NO_WORLD");
+    let adopt = |slot: &mut String, default: &str, key: &str| {
+        if *slot == default
+            && let Some(value) = from_file(key)
+        {
+            *slot = value;
+        }
+    };
+    adopt(
+        &mut cli.venues.opinion_url,
+        opinion::BASE,
+        "ARBSCOPE_OPINION_URL",
+    );
+    adopt(
+        &mut cli.venues.predict_url,
+        predict::BASE,
+        "ARBSCOPE_PREDICT_URL",
+    );
+    adopt(
+        &mut cli.venues.limitless_url,
+        limitless::BASE,
+        "ARBSCOPE_LIMITLESS_URL",
+    );
+    adopt(&mut cli.venues.world_url, world::BASE, "ARBSCOPE_WORLD_URL");
+    adopt(
+        &mut cli.venues.gamma_url,
+        polymarket::GAMMA,
+        "ARBSCOPE_GAMMA_URL",
+    );
+    adopt(
+        &mut cli.venues.clob_url,
+        polymarket::CLOB,
+        "ARBSCOPE_CLOB_URL",
+    );
+    adopt(
+        &mut cli.venues.polymarket_ws,
+        polymarket_stream::WS_URL,
+        "ARBSCOPE_POLYMARKET_WS",
+    );
+    adopt(
+        &mut cli.venues.predict_ws,
+        predict_stream::WS_URL,
+        "ARBSCOPE_PREDICT_WS",
+    );
+    adopt(
+        &mut cli.venues.limitless_ws,
+        limitless_stream::WS_URL,
+        "ARBSCOPE_LIMITLESS_WS",
+    );
+    if cli.venues.registry == Path::new("registry")
+        && let Some(value) = from_file("ARBSCOPE_REGISTRY")
+    {
+        cli.venues.registry = PathBuf::from(value);
+    }
+}
+
+fn parse_dotenv_bool(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Some(true),
+        "false" | "0" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// A `tracing` subscriber printing `LEVEL target: message fields` to stderr, filtered by
+/// the `ARBSCOPE_LOG` spec (a bare level, or comma-separated `target=level` directives;
+/// a bare target means its maximum). An unrecognised spec falls back to `warn`.
+struct LogSubscriber {
+    default: tracing::level_filters::LevelFilter,
+    directives: Vec<(String, tracing::level_filters::LevelFilter)>,
+}
+
+impl LogSubscriber {
+    fn from_filter(spec: &str) -> Self {
+        use tracing::level_filters::LevelFilter;
+        let warn = Self {
+            default: LevelFilter::WARN,
+            directives: Vec::new(),
+        };
+        let mut subscriber = warn;
+        for part in spec.split(',') {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            if let Some(level) = parse_level(part) {
+                subscriber.default = level;
+            } else if let Some((target, level)) = part.split_once('=') {
+                match parse_level(level.trim()) {
+                    Some(level) => subscriber
+                        .directives
+                        .push((target.trim().to_string(), level)),
+                    None => return Self::from_filter("warn"),
+                }
+            } else {
+                subscriber
+                    .directives
+                    .push((part.to_string(), LevelFilter::TRACE));
+            }
+        }
+        subscriber
+    }
+
+    fn level_for(&self, target: &str) -> tracing::level_filters::LevelFilter {
+        let mut best: Option<(usize, tracing::level_filters::LevelFilter)> = None;
+        for (prefix, level) in &self.directives {
+            if target.starts_with(prefix.as_str()) && best.is_none_or(|(len, _)| prefix.len() > len)
+            {
+                best = Some((prefix.len(), *level));
+            }
+        }
+        best.map_or(self.default, |(_, level)| level)
+    }
+}
+
+fn parse_level(text: &str) -> Option<tracing::level_filters::LevelFilter> {
+    use tracing::level_filters::LevelFilter;
+    match text.trim().to_ascii_lowercase().as_str() {
+        "off" => Some(LevelFilter::OFF),
+        "error" => Some(LevelFilter::ERROR),
+        "warn" => Some(LevelFilter::WARN),
+        "info" => Some(LevelFilter::INFO),
+        "debug" => Some(LevelFilter::DEBUG),
+        "trace" => Some(LevelFilter::TRACE),
+        _ => None,
+    }
+}
+
+impl tracing::Subscriber for LogSubscriber {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        tracing::level_filters::LevelFilter::from(*metadata.level())
+            <= self.level_for(metadata.target())
+    }
+
+    fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+
+    fn enter(&self, _span: &tracing::span::Id) {}
+
+    fn exit(&self, _span: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Fields(Vec<(String, String)>);
+
+        impl tracing::field::Visit for Fields {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0
+                    .push((field.name().to_string(), format!("{value:?}")));
+            }
+
+            fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+
+            fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+
+            fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+
+            fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+
+            fn record_f64(&mut self, field: &tracing::field::Field, value: f64) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+
+            fn record_error(
+                &mut self,
+                field: &tracing::field::Field,
+                value: &(dyn std::error::Error + 'static),
+            ) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+        }
+
+        let mut fields = Fields(Vec::new());
+        event.record(&mut fields);
+        let mut message = String::new();
+        let mut rest = Vec::new();
+        for (name, value) in fields.0 {
+            if name == "message" {
+                message = value;
+            } else {
+                rest.push(format!("{name}={value}"));
+            }
+        }
+        let metadata = event.metadata();
+        if rest.is_empty() {
+            eprintln!("{} {}: {}", metadata.level(), metadata.target(), message);
+        } else {
+            eprintln!(
+                "{} {}: {} {}",
+                metadata.level(),
+                metadata.target(),
+                message,
+                rest.join(" ")
+            );
+        }
+    }
+}
+
+fn init_logging(dotenv: &DotEnv) {
+    let spec = std::env::var("ARBSCOPE_LOG")
+        .ok()
+        .or_else(|| dotenv.get("ARBSCOPE_LOG").cloned())
+        .unwrap_or_else(|| "warn".to_string());
+    let _ = tracing::subscriber::set_global_default(LogSubscriber::from_filter(&spec));
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     // A missing .env is normal; a malformed one is worth knowing about.
-    if let Err(e) = dotenvy::dotenv()
-        && !e.not_found()
-    {
-        // Never the error's own text: it quotes the line it could not parse, and that line
-        // may hold a key.
-        let why = match e {
-            dotenvy::Error::LineParse(..) => "a line is not KEY=value",
-            dotenvy::Error::Io(_) => "it could not be read",
-            _ => "it could not be parsed",
-        };
-        eprintln!("warning: .env not loaded: {why}");
-    }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("ARBSCOPE_LOG")
-                .unwrap_or_else(|_| "warn".into()),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    let dotenv = match load_dotenv() {
+        Ok(map) => map,
+        Err(why) => {
+            eprintln!("warning: .env not loaded: {why}");
+            DotEnv::new()
+        }
+    };
+    init_logging(&dotenv);
     // Both WebSocket clients use rustls; pick its crypto provider once, up front.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    apply_dotenv(&mut cli, &dotenv);
     match cli.command {
         Command::Scan(args) => scan(&cli.venues, args).await,
         Command::Pairs(args) => pairs(&cli.venues, args).await,
@@ -1382,5 +1767,60 @@ mod tests {
     fn long_text_is_cut_with_an_ellipsis() {
         assert_eq!(clean("abcdefgh", 5), "abcd…");
         assert_eq!(clean("abcde", 5), "abcde");
+    }
+
+    #[test]
+    fn dotenv_parsing_quotes_comments_and_bad_lines() {
+        let parsed =
+            super::parse_dotenv("# c\nexport A=1\nB=\"x\\ny\"\nC='lit'\nD=plain # comment\n")
+                .unwrap();
+        assert_eq!(parsed["A"], "1");
+        assert_eq!(parsed["B"], "x\ny");
+        assert_eq!(parsed["C"], "lit");
+        assert_eq!(parsed["D"], "plain");
+        assert_eq!(
+            super::parse_dotenv("NOT_A_PAIR"),
+            Err("a line is not KEY=value")
+        );
+        assert_eq!(
+            super::parse_dotenv("A=\"unterminated"),
+            Err("it could not be parsed")
+        );
+        assert_eq!(super::parse_dotenv_bool("yes"), Some(true));
+        assert_eq!(super::parse_dotenv_bool("off"), Some(false));
+        assert_eq!(super::parse_dotenv_bool("maybe"), None);
+    }
+
+    #[test]
+    fn log_filter_bare_levels_and_target_directives() {
+        use tracing::level_filters::LevelFilter;
+
+        let subscriber = super::LogSubscriber::from_filter("warn,arbscope_engine=debug");
+        assert_eq!(
+            subscriber.level_for("arbscope_engine::scan"),
+            LevelFilter::DEBUG
+        );
+        assert_eq!(subscriber.level_for("arbscope_venues"), LevelFilter::WARN);
+        assert_eq!(
+            super::LogSubscriber::from_filter("bogus=high").level_for("anything"),
+            LevelFilter::WARN
+        );
+    }
+
+    #[test]
+    fn context_messages_cover_options_and_results() {
+        use super::Context;
+
+        let none: Option<i32> = None;
+        assert_eq!(
+            none.context("missing thing").unwrap_err().to_string(),
+            "missing thing"
+        );
+        let failed: std::result::Result<i32, super::Failure> =
+            Err(super::Failure("boom".to_string()));
+        assert_eq!(
+            failed.context("outer").unwrap_err().to_string(),
+            "outer: boom"
+        );
     }
 }

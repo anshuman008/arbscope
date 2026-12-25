@@ -12,7 +12,6 @@ use arbscope_core::settlement::{Coupling, OutcomeMapping};
 use arbscope_venues::VenueId;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 use crate::matcher::Review;
 
@@ -99,15 +98,34 @@ pub struct RegistryFile {
     pub pair: Vec<Entry>,
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum RegistryError {
-    #[error("{path}: {source}")]
     Read {
         path: String,
         source: std::io::Error,
     },
-    #[error("{path}: {reason}")]
-    Invalid { path: String, reason: String },
+    Invalid {
+        path: String,
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for RegistryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read { path, source } => write!(f, "{path}: {source}"),
+            Self::Invalid { path, reason } => write!(f, "{path}: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for RegistryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Read { source, .. } => Some(source),
+            Self::Invalid { .. } => None,
+        }
+    }
 }
 
 /// Parses one registry file's text.

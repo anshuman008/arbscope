@@ -2,7 +2,6 @@
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 /// Deepest ladder accepted from a venue. Bounds evaluation cost on untrusted input.
 pub const MAX_LADDER_DEPTH: usize = 2_000;
@@ -44,19 +43,39 @@ pub struct Level {
     pub size: Decimal,
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum LadderError {
-    #[error("level {index}: price {price} is outside (0, 1)")]
     Price { index: usize, price: Decimal },
-    #[error("level {index}: size {size} is not in (0, {MAX_LEVEL_SIZE}]")]
     Size { index: usize, size: Decimal },
-    #[error("level {index}: more than {MAX_SCALE} decimal places")]
     Scale { index: usize },
-    #[error("ladder has {0} levels, more than {MAX_LADDER_DEPTH}")]
     Depth(usize),
-    #[error("price {0} appears more than once")]
     DuplicatePrice(Decimal),
 }
+
+impl std::fmt::Display for LadderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Price { index, price } => {
+                write!(f, "level {index}: price {price} is outside (0, 1)")
+            }
+            Self::Size { index, size } => {
+                write!(
+                    f,
+                    "level {index}: size {size} is not in (0, {MAX_LEVEL_SIZE}]"
+                )
+            }
+            Self::Scale { index } => {
+                write!(f, "level {index}: more than {MAX_SCALE} decimal places")
+            }
+            Self::Depth(depth) => {
+                write!(f, "ladder has {depth} levels, more than {MAX_LADDER_DEPTH}")
+            }
+            Self::DuplicatePrice(price) => write!(f, "price {price} appears more than once"),
+        }
+    }
+}
+
+impl std::error::Error for LadderError {}
 
 /// An ask ladder: validated, cheapest first, one level per price.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
