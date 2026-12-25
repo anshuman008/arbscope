@@ -5,7 +5,6 @@ use std::time::Duration;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 use reqwest::{RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
-use thiserror::Error;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
@@ -17,23 +16,40 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const RETRIES: u32 = 3;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum VenueError {
-    #[error("{url}: could not connect ({reason})")]
-    Unreachable { url: String, reason: String },
-    #[error("{url}: HTTP {status}: {body}")]
+    Unreachable {
+        url: String,
+        reason: String,
+    },
     Status {
         url: String,
         status: u16,
         body: String,
     },
-    #[error("{url}: response larger than {MAX_BODY} bytes")]
-    TooLarge { url: String },
-    #[error("{url}: unexpected response: {reason}")]
-    Decode { url: String, reason: String },
-    #[error("{0}")]
+    TooLarge {
+        url: String,
+    },
+    Decode {
+        url: String,
+        reason: String,
+    },
     Invalid(String),
 }
+
+impl std::fmt::Display for VenueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreachable { url, reason } => write!(f, "{url}: could not connect ({reason})"),
+            Self::Status { url, status, body } => write!(f, "{url}: HTTP {status}: {body}"),
+            Self::TooLarge { url } => write!(f, "{url}: response larger than {MAX_BODY} bytes"),
+            Self::Decode { url, reason } => write!(f, "{url}: unexpected response: {reason}"),
+            Self::Invalid(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for VenueError {}
 
 impl VenueError {
     fn retryable(&self) -> bool {

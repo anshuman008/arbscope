@@ -6,7 +6,6 @@
 //! ([`SettlementSpec`]). It is never inferred transitively: A↔B and A↔C say nothing about B↔C.
 
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 use crate::model::Side;
 
@@ -103,24 +102,46 @@ pub struct MatchEdge {
     pub status: MatchStatus,
 }
 
-#[derive(Clone, Debug, Error, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 pub enum Ineligible {
-    #[error("match has not been reviewed")]
     NotReviewed,
-    #[error("match was reviewed and rejected")]
     Rejected,
-    #[error("listing {listing} has an unsupported market structure")]
     UnsupportedStructure { listing: Listing },
-    #[error("listing {listing} has no rules to compare")]
     MissingRules { listing: Listing },
-    #[error("listing {listing}'s rules changed since the match was verified")]
     RulesChanged { listing: Listing },
-    #[error("the listings observe the event at different times")]
     ObservationDeadlineDiffers,
-    #[error("shared-decision coupling needs the same question id and resolution authority")]
     DecisionNotShared,
 }
+
+impl std::fmt::Display for Ineligible {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotReviewed => f.write_str("match has not been reviewed"),
+            Self::Rejected => f.write_str("match was reviewed and rejected"),
+            Self::UnsupportedStructure { listing } => {
+                write!(f, "listing {listing} has an unsupported market structure")
+            }
+            Self::MissingRules { listing } => {
+                write!(f, "listing {listing} has no rules to compare")
+            }
+            Self::RulesChanged { listing } => {
+                write!(
+                    f,
+                    "listing {listing}'s rules changed since the match was verified"
+                )
+            }
+            Self::ObservationDeadlineDiffers => {
+                f.write_str("the listings observe the event at different times")
+            }
+            Self::DecisionNotShared => f.write_str(
+                "shared-decision coupling needs the same question id and resolution authority",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Ineligible {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

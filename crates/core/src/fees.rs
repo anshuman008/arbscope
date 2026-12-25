@@ -12,7 +12,6 @@
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 /// How well the fee parameters are known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,15 +46,36 @@ pub enum FeeModel {
     ShareFlat { rate: Decimal },
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum FeeError {
-    #[error("fee rate {0} is outside [0, {max}]", max = FeeModel::MAX_RATE)]
     Rate(Decimal),
-    #[error("fee exponent {0} is outside 1..={max}", max = FeeModel::MAX_EXPONENT)]
     Exponent(u32),
-    #[error("fee floor {0} is outside [0, {max}]", max = FeeModel::MAX_FLOOR)]
     Floor(Decimal),
 }
+
+impl std::fmt::Display for FeeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rate(rate) => write!(f, "fee rate {rate} is outside [0, {}]", FeeModel::MAX_RATE),
+            Self::Exponent(exp) => {
+                write!(
+                    f,
+                    "fee exponent {exp} is outside 1..={}",
+                    FeeModel::MAX_EXPONENT
+                )
+            }
+            Self::Floor(floor) => {
+                write!(
+                    f,
+                    "fee floor {floor} is outside [0, {}]",
+                    FeeModel::MAX_FLOOR
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for FeeError {}
 
 impl FeeModel {
     pub const MAX_RATE: Decimal = Decimal::from_parts(5, 0, 0, false, 1); // 0.5
